@@ -15,6 +15,12 @@ test-only changes belong in the commit message, not here, unless they change beh
 
 ## [Unreleased]
 
+### Changed
+
+- Settings now groups tasks and planning, personalization, data and privacy, and help by purpose. Language, voice input, dates and calendar conventions share Language & region; Tasker and device calendar access have their own Integrations page.
+- Related settings use connected rounded rows inspired by the phone's Settings. Interface/text size and color intensity/tint use focused Save/Cancel editors, with drafts restored after recreation and unchanged saves skipped.
+- Settings search covers the reorganized groups and their controls, keeps the query when returning, and opens the matching section or the remote sync, holiday calendar and crash-log pages directly. File restore has one home under Backup & sync.
+
 ### Added
 
 - Each Project and List can keep a set of "Task types" (for example ITR, Tax Audit, Stat Audit, Project Report). While adding a task there, matching types appear as chips under the title as you type — all of them on an empty title — and tapping one starts the title with it, using the separator from the title hint (so "Work Type : Client Name" turns ITR into "ITR : ").

@@ -65,8 +65,9 @@ sealed class Screen(val route: String) {
             "search" + (filters?.let { "?filters=${Uri.encode(it)}" } ?: "")
     }
     object Settings : Screen("settings")
-    object SettingsSection : Screen("settings_section/{section}") {
-        fun createRoute(section: String) = "settings_section/$section"
+    object SettingsSection : Screen("settings_section/{section}?target={target}") {
+        fun createRoute(section: String, target: String? = null) =
+            "settings_section/$section" + (target?.let { "?target=${android.net.Uri.encode(it)}" } ?: "")
     }
     object HelpAbout : Screen("help_about")
     object Analytics : Screen("analytics")

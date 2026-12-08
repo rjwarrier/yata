@@ -444,13 +444,19 @@ fun AppNavigation(
                 onNavigateToHolidayCalendar = { navController.navigate(Screen.HolidayCalendar.route) },
                 onNavigateToSettingsDestination = { destination ->
                     navController.navigate(Screen.SettingsSection.createRoute(destination.routeSegment))
+                },
+                onNavigateToSettingsSearch = { destination, target ->
+                    navController.navigate(Screen.SettingsSection.createRoute(destination.routeSegment, target))
                 }
             )
         }
 
         composable(
             route = Screen.SettingsSection.route,
-            arguments = listOf(navArgument("section") { type = NavType.StringType })
+            arguments = listOf(
+                navArgument("section") { type = NavType.StringType },
+                navArgument("target") { type = NavType.StringType; nullable = true; defaultValue = null }
+            )
         ) { backStackEntry ->
             val viewModel: MainViewModel = backStackEntry.sharedViewModel(navController)
             val destination =
@@ -473,7 +479,8 @@ fun AppNavigation(
                 onNavigateToShareApp = { navController.navigate(Screen.ShareApp.route) },
                 onNavigateToRemoteSync = { navController.navigate(Screen.RemoteSync.route) },
                 onNavigateToHolidayCalendar = { navController.navigate(Screen.HolidayCalendar.route) },
-                settingsDestination = destination
+                settingsDestination = destination,
+                settingsSearchTarget = backStackEntry.arguments?.getString("target")
             )
         }
 

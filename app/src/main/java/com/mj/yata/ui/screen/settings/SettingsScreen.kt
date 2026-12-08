@@ -12,6 +12,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -166,6 +169,7 @@ import com.mj.yata.util.selfHostedSyncLockFailure
 import com.mj.yata.util.syncLockClearPrompt
 import com.mj.yata.util.TaskScheduleUtils
 import com.mj.yata.util.localized
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.lazy.LazyColumn
@@ -194,6 +198,24 @@ private data class SettingsHubDestination(
     val icon: ImageVector
 )
 
+private enum class SettingsPurpose(val titleRes: Int) {
+    TASKS(R.string.settings_purpose_tasks),
+    PERSONALIZATION(R.string.settings_purpose_personalization),
+    DATA(R.string.settings_purpose_data),
+    HELP(R.string.settings_purpose_help)
+}
+
+private val SettingsDestination.purpose: SettingsPurpose
+    get() = when (this) {
+        SettingsDestination.TASK_DEFAULTS, SettingsDestination.NAVIGATION_FEATURES,
+        SettingsDestination.NOTIFICATIONS -> SettingsPurpose.TASKS
+        SettingsDestination.APPEARANCE_DISPLAY, SettingsDestination.LANGUAGE_REGION,
+        SettingsDestination.SOUND_FEEDBACK -> SettingsPurpose.PERSONALIZATION
+        SettingsDestination.PRIVACY_SECURITY, SettingsDestination.DATA_MANAGEMENT,
+        SettingsDestination.BACKUP_SYNC, SettingsDestination.INTEGRATIONS -> SettingsPurpose.DATA
+        SettingsDestination.HELP_ABOUT -> SettingsPurpose.HELP
+    }
+
 enum class SettingsDestination(val routeSegment: String, private val aliases: Set<String> = emptySet()) {
     APPEARANCE_DISPLAY("appearance_display", setOf("appearance", "display")),
     NAVIGATION_FEATURES("navigation_features", setOf("navigation", "features", "manage")),
@@ -203,7 +225,9 @@ enum class SettingsDestination(val routeSegment: String, private val aliases: Se
     PRIVACY_SECURITY("privacy_security"),
     DATA_MANAGEMENT("data_management", setOf("backup_data")),
     BACKUP_SYNC("backup_sync", setOf("remote_backup", "local_backup", "cloud_backup")),
-    HELP_ABOUT("help_about");
+    HELP_ABOUT("help_about"),
+    LANGUAGE_REGION("language_region"),
+    INTEGRATIONS("integrations");
 
     companion object {
         fun fromRouteSegment(routeSegment: String?): SettingsDestination? =
@@ -264,6 +288,8 @@ fun SettingsScreen(
     onNavigateToHolidayCalendar: () -> Unit,
     settingsDestination: SettingsDestination? = null,
     onNavigateToSettingsDestination: (SettingsDestination) -> Unit = {},
+    settingsSearchTarget: String? = null,
+    onNavigateToSettingsSearch: (SettingsDestination, String) -> Unit = { destination, _ -> onNavigateToSettingsDestination(destination) },
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.settingsUiState.collectAsStateWithLifecycle()
@@ -395,10 +421,10 @@ fun SettingsScreen(
     var newDateAlias by rememberSaveable { mutableStateOf("") }
     var selectedDateAliasTarget by rememberSaveable { mutableStateOf(DateAliasTarget.TOMORROW) }
     var showDateAliasTargetMenu by remember { mutableStateOf(false) }
-    var showThemePresetDialog by remember { mutableStateOf(false) }
+    var showThemePresetDialog by rememberSaveable { mutableStateOf(false) }
     var themePresetName by rememberSaveable { mutableStateOf("") }
 
-    var showProfileDialog by remember { mutableStateOf(false) }
+    var showProfileDialog by rememberSaveable { mutableStateOf(false) }
     var profileDraftName by rememberSaveable { mutableStateOf("") }
     var profileDraftEmail by rememberSaveable { mutableStateOf("") }
 
@@ -434,42 +460,53 @@ fun SettingsScreen(
             demoModeFeedback = null
         }
     }
+    var revealedSearchTarget by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(settingsSearchTarget) {
+        if (settingsSearchTarget != null && revealedSearchTarget != settingsSearchTarget) {
+            snapshotFlow { settingsListState.layoutInfo.totalItemsCount }.first { it > 0 }
+            settingsSearchItemIndex(settingsDestination, settingsSearchTarget, demoModeEnabled)?.let {
+                settingsListState.scrollToItem(it)
+            }
+            revealedSearchTarget = settingsSearchTarget
+        }
+    }
     var settingsSearchQuery by rememberSaveable { mutableStateOf("") }
     var showSettingsMenu by remember { mutableStateOf(false) }
     var showResetSettingsDialog by remember { mutableStateOf(false) }
 
     val settingsHubDestinations = listOf(
-        SettingsHubDestination(stringResource(R.string.settings_section_appearance_display), stringResource(R.string.settings_search_appearance_display_summary), SettingsDestination.APPEARANCE_DISPLAY, Icons.Default.Palette),
-        SettingsHubDestination(stringResource(R.string.settings_section_task_defaults), stringResource(R.string.settings_search_defaults_summary), SettingsDestination.TASK_DEFAULTS, Icons.Default.TaskAlt),
+        SettingsHubDestination(stringResource(R.string.settings_section_task_experience), stringResource(R.string.settings_search_task_experience_summary), SettingsDestination.TASK_DEFAULTS, Icons.Default.TaskAlt),
         SettingsHubDestination(stringResource(R.string.settings_section_navigation_features), stringResource(R.string.settings_search_navigation_features_summary), SettingsDestination.NAVIGATION_FEATURES, Icons.Default.Navigation),
-        SettingsHubDestination(stringResource(R.string.settings_section_sound_feedback), stringResource(R.string.settings_search_feedback_summary), SettingsDestination.SOUND_FEEDBACK, Icons.AutoMirrored.Filled.VolumeUp),
         SettingsHubDestination(stringResource(R.string.settings_section_notifications), stringResource(R.string.settings_search_notifications_summary), SettingsDestination.NOTIFICATIONS, Icons.Default.Notifications),
+        SettingsHubDestination(stringResource(R.string.settings_section_appearance_display), stringResource(R.string.settings_search_appearance_display_summary), SettingsDestination.APPEARANCE_DISPLAY, Icons.Default.Palette),
+        SettingsHubDestination(stringResource(R.string.settings_section_language_region), stringResource(R.string.settings_search_language_region_summary), SettingsDestination.LANGUAGE_REGION, Icons.Default.Language),
+        SettingsHubDestination(stringResource(R.string.settings_section_feedback), stringResource(R.string.settings_search_feedback_only_summary), SettingsDestination.SOUND_FEEDBACK, Icons.AutoMirrored.Filled.VolumeUp),
         SettingsHubDestination(stringResource(R.string.settings_section_privacy), stringResource(R.string.settings_search_privacy_summary), SettingsDestination.PRIVACY_SECURITY, Icons.Default.Lock),
         SettingsHubDestination(stringResource(R.string.settings_section_data_management), stringResource(R.string.settings_search_data_summary), SettingsDestination.DATA_MANAGEMENT, Icons.Default.Storage),
         SettingsHubDestination(stringResource(R.string.settings_section_backup_sync), stringResource(R.string.settings_search_backup_sync_summary), SettingsDestination.BACKUP_SYNC, Icons.Default.CloudSync),
+        SettingsHubDestination(stringResource(R.string.settings_section_integrations), stringResource(R.string.settings_search_integrations_summary), SettingsDestination.INTEGRATIONS, Icons.Default.Extension),
         SettingsHubDestination(stringResource(R.string.settings_section_help_about), stringResource(R.string.settings_search_help_summary), SettingsDestination.HELP_ABOUT, Icons.AutoMirrored.Filled.HelpOutline)
     )
-    val settingsSearchTargets = listOf(
-        SettingsSearchTarget("profile", stringResource(R.string.settings_section_profile), stringResource(R.string.settings_search_profile_summary), "name email photo account", null, Icons.Default.Person),
-        SettingsSearchTarget("language", stringResource(R.string.settings_app_language), stringResource(R.string.settings_app_language_desc), "language locale translation system default app", null, Icons.Default.Language),
-        SettingsSearchTarget("appearance", stringResource(R.string.settings_section_appearance), stringResource(R.string.settings_search_appearance_summary), "theme dark light amoled color font motion intensity tint saturation vivid muted background", SettingsDestination.APPEARANCE_DISPLAY, Icons.Default.Palette),
-        SettingsSearchTarget("display", stringResource(R.string.settings_section_display), stringResource(R.string.settings_search_display_summary), "scale text density compact spacious card cards row", SettingsDestination.APPEARANCE_DISPLAY, Icons.Default.Tune),
-        SettingsSearchTarget("motion_mode", "Motion mode", "Full, reduced, or off", "animation reduce motion off accessibility", SettingsDestination.APPEARANCE_DISPLAY, Icons.Default.Tune),
-        SettingsSearchTarget("theme_presets", "Theme presets", "Save and reapply personal themes", "theme preset saved color font material you", SettingsDestination.APPEARANCE_DISPLAY, Icons.Default.Palette),
-        SettingsSearchTarget("navigation", stringResource(R.string.settings_section_navigation), stringResource(R.string.settings_search_navigation_summary), "bottom navigation labels fab quick add", SettingsDestination.NAVIGATION_FEATURES, Icons.Default.Navigation),
-        SettingsSearchTarget("features", stringResource(R.string.settings_section_features), stringResource(R.string.settings_search_features_summary), "today upcoming projects people tags calendar events", SettingsDestination.NAVIGATION_FEATURES, Icons.Default.Extension),
-        SettingsSearchTarget("manage", stringResource(R.string.settings_section_manage), stringResource(R.string.settings_search_manage_summary), "manage projects people tags", SettingsDestination.NAVIGATION_FEATURES, Icons.Default.Build),
-        SettingsSearchTarget("tasker", "Tasker", "Automation access for creating tasks", "tasker automation plugin create task", SettingsDestination.NAVIGATION_FEATURES, Icons.Default.Extension),
-        SettingsSearchTarget("sound_feedback", stringResource(R.string.settings_section_sound_feedback), stringResource(R.string.settings_search_feedback_summary), "sound haptic voice language speech recognition", SettingsDestination.SOUND_FEEDBACK, Icons.AutoMirrored.Filled.VolumeUp),
-        SettingsSearchTarget("task_defaults", stringResource(R.string.settings_section_task_defaults), stringResource(R.string.settings_search_defaults_summary), "due priority list reminder week assign assignee me subtask complete completion auto ask undo window swipe confetti postponement postpone warning threshold", SettingsDestination.TASK_DEFAULTS, Icons.Default.TaskAlt),
-        SettingsSearchTarget("date_aliases", "Date aliases", "Custom quick-add words for due dates", "quick add natural language date aliases keywords today tomorrow", SettingsDestination.TASK_DEFAULTS, Icons.Default.CalendarMonth),
-        SettingsSearchTarget("notifications", stringResource(R.string.settings_section_notifications), stringResource(R.string.settings_search_notifications_summary), "alarm battery agenda overdue snooze delivery", SettingsDestination.NOTIFICATIONS, Icons.Default.Notifications),
-        SettingsSearchTarget("privacy_security", stringResource(R.string.settings_section_privacy), stringResource(R.string.settings_search_privacy_summary), "privacy lock pin timeout security", SettingsDestination.PRIVACY_SECURITY, Icons.Default.Lock),
-        SettingsSearchTarget("data_management", stringResource(R.string.settings_section_data_management), stringResource(R.string.settings_search_data_summary), "export import markdown checklist csv calendar trash archive delete data", SettingsDestination.DATA_MANAGEMENT, Icons.Default.Storage),
-        SettingsSearchTarget("remote_backup", stringResource(R.string.settings_section_cloud_backup), stringResource(R.string.settings_search_cloud_summary), "self hosted server sync backup sftp ftp restore frequency manual backup to file", SettingsDestination.BACKUP_SYNC, Icons.Default.CloudSync),
-        SettingsSearchTarget("local_backup", stringResource(R.string.settings_section_local_backup), stringResource(R.string.settings_search_local_summary), "local backup restore", SettingsDestination.BACKUP_SYNC, Icons.Default.Save),
-        SettingsSearchTarget("help_about", stringResource(R.string.settings_section_help_about), stringResource(R.string.settings_search_help_summary), "help about version guide crash logs welcome tour onboarding", SettingsDestination.HELP_ABOUT, Icons.AutoMirrored.Filled.HelpOutline)
-    )
+    val searchContext = LocalContext.current
+    val searchConfiguration = androidx.compose.ui.platform.LocalConfiguration.current
+    val settingsSearchTargets = remember(searchContext, searchConfiguration, appLanguage) {
+        listOf(
+            SettingsSearchTarget("profile", searchContext.getString(R.string.settings_section_profile),
+                searchContext.getString(R.string.settings_search_profile_summary), "name email photo account", null, Icons.Default.Person),
+            SettingsSearchTarget("remote_sync", searchContext.getString(R.string.settings_cloud_backup),
+                searchContext.getString(R.string.settings_cloud_backup_summary), "sync server remote configuration", SettingsDestination.BACKUP_SYNC, Icons.Default.CloudSync),
+            SettingsSearchTarget("holidays", searchContext.getString(R.string.settings_holidays),
+                searchContext.getString(R.string.settings_holidays_desc), "holiday calendar", SettingsDestination.LANGUAGE_REGION, Icons.Default.CalendarMonth),
+            SettingsSearchTarget("crash_logs", searchContext.getString(R.string.settings_crash_logs),
+                searchContext.getString(R.string.settings_crash_logs_summary), "crash diagnostics logs", SettingsDestination.HELP_ABOUT, Icons.Default.BugReport)
+        ) + settingsSearchSections.flatMap { section ->
+            val category = settingsHubDestinations.first { it.destination == section.destination }
+            val labels = section.labels.map(searchContext::getString)
+            // All option labels and descriptions contribute to matching, including dependent controls.
+            listOf(SettingsSearchTarget(section.key, labels.first(), category.title,
+                labels.joinToString(" "), section.destination, category.icon))
+        }
+    }
     val normalizedSettingsQuery = settingsSearchQuery.trim().lowercase()
     val filteredSettingsTargets = remember(normalizedSettingsQuery, settingsSearchTargets) {
         if (normalizedSettingsQuery.isBlank()) emptyList() else settingsSearchTargets.filter {
@@ -492,7 +529,6 @@ fun SettingsScreen(
             settingsHubDestinations.firstOrNull { it.destination == destination }?.title
         } ?: stringResource(R.string.settings_settings)
     val isSettingsRoot = settingsDestination == null
-    val useWideSettings = rememberAdaptiveLayoutInfo().isWide
     var pickedPhotoBitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     val photoPickerLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         contract = androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()
@@ -572,9 +608,9 @@ fun SettingsScreen(
                 state = settingsListState,
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 20.dp),
-                contentPadding = PaddingValues(top = 20.dp, bottom = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp)
+                    .padding(horizontal = 12.dp),
+                contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(24.dp)
             ) {
             if (isSettingsRoot) {
                 item(key = "settings_search") {
@@ -690,12 +726,6 @@ fun SettingsScreen(
                         }
                     }
                 }
-            item(key = "language") {
-                LanguageSettingsSection(
-                    selectedLanguage = appLanguage,
-                    onLanguageSelected = viewModel::setAppLanguage
-                )
-            }
             if (settingsSearchQuery.isNotBlank()) {
                 item(key = "settings_search_results") {
                     SettingsSectionCard {
@@ -711,13 +741,13 @@ fun SettingsScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clickable {
-                                            settingsSearchQuery = ""
-                                            target.destination?.let(onNavigateToSettingsDestination)
-                                                ?: scope.launch {
-                                                    settingsListState.animateScrollToItem(
-                                                        if (target.key == "language") 1 else 0
-                                                    )
-                                                }
+                                            when (target.key) {
+                                                "remote_sync" -> onNavigateToRemoteSync()
+                                                "holidays" -> onNavigateToHolidayCalendar()
+                                                "crash_logs" -> onNavigateToCrashLog()
+                                                "profile" -> scope.launch { settingsListState.animateScrollToItem(1) }
+                                                else -> target.destination?.let { onNavigateToSettingsSearch(it, target.key) }
+                                            }
                                         }
                                         .padding(16.dp),
                                     verticalAlignment = Alignment.CenterVertically
@@ -736,46 +766,186 @@ fun SettingsScreen(
                     }
                 }
             }
-            if (useWideSettings) {
-                items(settingsHubDestinations.chunked(2), key = { row -> row.joinToString { it.destination.routeSegment } }) { row ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp)
-                    ) {
-                        row.forEach { target ->
+            SettingsPurpose.entries.forEach { purpose ->
+                val destinations = settingsHubDestinations.filter { it.destination.purpose == purpose }
+                item(key = "purpose_${purpose.name}") {
+                    SettingsSectionHeader(stringResource(purpose.titleRes))
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        destinations.forEachIndexed { index, target ->
                             SettingsDestinationCard(
                                 icon = target.icon,
                                 title = target.title,
                                 summary = target.summary,
                                 onClick = { onNavigateToSettingsDestination(target.destination) },
-                                modifier = Modifier.weight(1f)
+                                shape = settingsRowShape(index, destinations.size)
                             )
-                        }
-                        if (row.size == 1) {
-                            Spacer(modifier = Modifier.weight(1f))
                         }
                     }
                 }
-            } else {
-                items(settingsHubDestinations, key = { it.destination.routeSegment }) { target ->
-                    SettingsDestinationCard(
-                        icon = target.icon,
-                        title = target.title,
-                        summary = target.summary,
-                        onClick = { onNavigateToSettingsDestination(target.destination) }
+            }
+            }
+        if (settingsDestination == SettingsDestination.LANGUAGE_REGION) {
+            item(key = "language_app") {
+                LanguageSettingsSection(
+                    selectedLanguage = appLanguage,
+                    onLanguageSelected = viewModel::setAppLanguage
+                )
+            }
+        item(key = "language_formats") {
+            SettingsSectionHeader(stringResource(R.string.settings_group_dates))
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                SettingsConnectedRow(index = 0, count = 4) {
+                    // How dates and times are written. Both default to following the device, which
+                        // is what the app should have done from the start — the old hardcoded patterns
+                        // showed a 24-hour-clock user "5:00 PM" and wrote "Jul 4" in locales that say
+                        // "4 Jul". These change display only; stored values are untouched.
+                        val timeFormatLabels = mapOf(
+                            TimeFormat.SYSTEM to stringResource(R.string.settings_time_format_system),
+                            TimeFormat.TWELVE_HOUR to stringResource(R.string.settings_time_format_12h),
+                            TimeFormat.TWENTY_FOUR_HOUR to stringResource(R.string.settings_time_format_24h)
+                        )
+                        Box {
+                            SettingsRow(
+                                label = stringResource(R.string.settings_time_format),
+                                value = timeFormatLabels[timeFormat].orEmpty(),
+                                onClick = { showTimeFormatMenu = true }
+                            )
+                            YataDropdownMenu(expanded = showTimeFormatMenu, onDismissRequest = { showTimeFormatMenu = false }) {
+                                TimeFormat.entries.forEach { format ->
+                                    YataDropdownMenuItem(
+                                        text = { Text(timeFormatLabels[format].orEmpty()) },
+                                        onClick = {
+                                            viewModel.setTimeFormat(format)
+                                            showTimeFormatMenu = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+
+                }
+                SettingsConnectedRow(index = 1, count = 4) {
+
+                        val dateFormatLabels = mapOf(
+                            DateFormat.SYSTEM to stringResource(R.string.settings_date_format_system),
+                            DateFormat.DAY_FIRST to stringResource(R.string.settings_date_format_day_first),
+                            DateFormat.MONTH_FIRST to stringResource(R.string.settings_date_format_month_first),
+                            DateFormat.ISO to stringResource(R.string.settings_date_format_iso)
+                        )
+                        Box {
+                            SettingsRow(
+                                label = stringResource(R.string.settings_date_format),
+                                value = dateFormatLabels[dateFormat].orEmpty(),
+                                onClick = { showDateFormatMenu = true }
+                            )
+                            YataDropdownMenu(expanded = showDateFormatMenu, onDismissRequest = { showDateFormatMenu = false }) {
+                                DateFormat.entries.forEach { format ->
+                                    YataDropdownMenuItem(
+                                        text = { Text(dateFormatLabels[format].orEmpty()) },
+                                        onClick = {
+                                            viewModel.setDateFormat(format)
+                                            showDateFormatMenu = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                        Text(
+                            text = stringResource(R.string.settings_date_format_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                }
+                SettingsConnectedRow(index = 2, count = 4) {
+                    SettingsToggleRow(
+                        title = stringResource(R.string.settings_start_week_sunday),
+                        subtitle = stringResource(R.string.settings_start_week_sunday_desc),
+                        checked = startOfWeekSunday,
+                        onCheckedChange = { viewModel.setStartOfWeekSunday(it) }
                     )
                 }
+                SettingsConnectedRow(index = 3, count = 4) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onNavigateToHolidayCalendar() }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.settings_holidays),
+                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium)
+                            )
+                            Text(
+                                text = stringResource(R.string.settings_holidays_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Default.ChevronRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                        )
+                    }
+                }
             }
+        }
+        item(key = "language_voice") {
+            SettingsSectionHeader(stringResource(R.string.settings_group_voice))
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                SettingsConnectedRow(index = 0, count = 1) {
+                    val systemDefaultVoiceLabel = stringResource(R.string.settings_voice_system_default)
+                    val voiceLanguages = remember(systemDefaultVoiceLabel) {
+                        listOf(
+                            "default" to systemDefaultVoiceLabel,
+                            "en-US" to "English (US)",
+                            "en-IN" to "English (India)",
+                            "en-GB" to "English (UK)",
+                            "es-ES" to "Spanish",
+                            "fr-FR" to "French",
+                            "de-DE" to "German",
+                            "hi-IN" to "Hindi",
+                            "ja-JP" to "Japanese",
+                            "zh-CN" to "Chinese",
+                            "pt-BR" to "Portuguese"
+                        )
+                    }
+                    Box {
+                        SettingsPickerSurface(
+                            label = stringResource(R.string.settings_voice_input_language),
+                            value = voiceLanguages.find { it.first == voiceLanguage }?.second ?: systemDefaultVoiceLabel,
+                            onClick = { showVoiceLanguageMenu = true }
+                        )
+                        YataDropdownMenu(
+                            expanded = showVoiceLanguageMenu,
+                            onDismissRequest = { showVoiceLanguageMenu = false },
+                            modifier = Modifier.widthIn(min = 220.dp)
+                        ) {
+                            SettingsScrollableDropdownContent(scrollState = voiceLanguageMenuScrollState) {
+                                voiceLanguages.forEach { (code, label) ->
+                                    YataDropdownMenuItem(
+                                        text = { Text(label) },
+                                        onClick = {
+                                            viewModel.setVoiceRecognitionLanguage(code)
+                                            showVoiceLanguageMenu = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
+        }
+        }
         if (settingsDestination == SettingsDestination.APPEARANCE_DISPLAY) {
-        item {
+        item(key = "appearance_display_0") {
+            SettingsSectionHeader(stringResource(R.string.settings_group_style))
             // 2. Preferences Section
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                SettingsConnectedRow(index = 0, count = 5) {
                     // Theme SegmentedControl
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
@@ -807,57 +977,22 @@ fun SettingsScreen(
                             )
                         }
                     }
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.settings_enhanced_theming),
-                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium)
-                            )
-                            Text(
-                                text = stringResource(R.string.settings_enhanced_theming_desc),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Switch(
-                            checked = enhancedM3ThemingEnabled,
-                            onCheckedChange = { viewModel.setEnhancedM3ThemingEnabled(it) }
+                }
+                SettingsConnectedRow(index = 1, count = 5) {
+                    SettingsToggleRow(
+                        title = stringResource(R.string.settings_enhanced_theming),
+                        subtitle = stringResource(R.string.settings_enhanced_theming_desc),
+                        checked = enhancedM3ThemingEnabled,
+                        onCheckedChange = viewModel::setEnhancedM3ThemingEnabled
+                    )
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        SettingsToggleRow(
+                            title = stringResource(R.string.settings_material_you_colors),
+                            subtitle = stringResource(R.string.settings_material_you_colors_desc),
+                            checked = dynamicColorEnabled,
+                            onCheckedChange = viewModel::setDynamicColorEnabled
                         )
                     }
-
-                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = stringResource(R.string.settings_material_you_colors),
-                                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium)
-                                )
-                                Text(
-                                    text = stringResource(R.string.settings_material_you_colors_desc),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Switch(
-                                checked = dynamicColorEnabled,
-                                onCheckedChange = { viewModel.setDynamicColorEnabled(it) }
-                            )
-                        }
-                    }
-
                     val dynamicColorActive = dynamicColorEnabled && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
                     AnimatedVisibility(visible = !dynamicColorActive) {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -868,9 +1003,8 @@ fun SettingsScreen(
                             )
                         }
                     }
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
+                }
+                SettingsConnectedRow(index = 2, count = 5) {
                     // Both apply on top of whatever scheme is in play — Material You, a custom
                     // seed, or the built-in palette — so they stay useful regardless of the
                     // toggles above them.
@@ -922,9 +1056,8 @@ fun SettingsScreen(
                             }
                         }
                     }
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
+                }
+                SettingsConnectedRow(index = 3, count = 5) {
                     StopSliderSetting(
                         title = stringResource(R.string.settings_color_intensity),
                         description = stringResource(R.string.settings_color_intensity_desc),
@@ -932,9 +1065,8 @@ fun SettingsScreen(
                         selectedIndex = colorIntensity.ordinal,
                         onSelect = { viewModel.setColorIntensity(ColorIntensity.entries[it]) }
                     )
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
+                }
+                SettingsConnectedRow(index = 4, count = 5) {
                     StopSliderSetting(
                         title = stringResource(R.string.settings_background_tint),
                         description = stringResource(R.string.settings_background_tint_desc),
@@ -942,12 +1074,17 @@ fun SettingsScreen(
                         selectedIndex = backgroundTint.ordinal,
                         onSelect = { viewModel.setBackgroundTint(BackgroundTint.entries[it]) }
                     )
+                }
+            }
+        }
+        }
 
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-                    // Font sits after the color controls: theme mode, Material You and the seed
-                    // picker are one continuous "what color is the app" decision, and the font
-                    // choice was previously splitting that group in half.
+        if (settingsDestination == SettingsDestination.APPEARANCE_DISPLAY) {
+        item(key = "appearance_display_1") {
+            SettingsSectionHeader(stringResource(R.string.settings_group_display))
+            // 3. Display Section
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                SettingsConnectedRow(index = 0, count = 5) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
                             text = stringResource(R.string.settings_font),
@@ -961,60 +1098,74 @@ fun SettingsScreen(
                         )
                     }
 
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
+                }
+                SettingsConnectedRow(index = 1, count = 5) {
+                    val presets = listOf(stringResource(R.string.settings_size_small) to 0.85f, stringResource(R.string.settings_size_normal) to 1.0f, stringResource(R.string.settings_size_large) to 1.3f)
+                    CompactScaleSliderSetting(
+                        title = stringResource(R.string.settings_ui_size),
+                        description = stringResource(R.string.settings_ui_size_desc),
+                        value = uiScale,
+                        onSave = viewModel::setUiScale,
+                        valueRange = 0.85f..1.3f,
+                        steps = 8,
+                        presets = presets
+                    )
+                }
+                SettingsConnectedRow(index = 2, count = 5) {
+                    val textPresets = listOf(stringResource(R.string.settings_size_small) to 0.85f, stringResource(R.string.settings_size_normal) to 1.0f, stringResource(R.string.settings_size_large) to 1.3f)
+                    CompactScaleSliderSetting(
+                        title = stringResource(R.string.settings_text_size),
+                        description = stringResource(R.string.settings_text_size_desc),
+                        value = textScale,
+                        onSave = viewModel::setTextScale,
+                        valueRange = 0.85f..1.3f,
+                        steps = 8,
+                        presets = textPresets
+                    )
+                }
+                SettingsConnectedRow(index = 3, count = 5) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = stringResource(R.string.settings_task_row_density),
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold)
+                        )
+                        val densityCompactLabel = stringResource(R.string.task_row_density_compact)
+                        val densityComfortableLabel = stringResource(R.string.task_row_density_comfortable)
+                        val densitySpaciousLabel = stringResource(R.string.task_row_density_spacious)
+                        SegmentedControl(
+                            items = listOf(TaskRowDensity.COMPACT, TaskRowDensity.COMFORTABLE, TaskRowDensity.SPACIOUS),
+                            selectedItem = taskRowDensity,
+                            onItemSelected = { viewModel.setTaskRowDensity(it) },
+                            labelProvider = {
+                                when (it) {
+                                    TaskRowDensity.COMPACT -> densityCompactLabel
+                                    TaskRowDensity.COMFORTABLE -> densityComfortableLabel
+                                    TaskRowDensity.SPACIOUS -> densitySpaciousLabel
+                                }
+                            }
+                        )
+                        RowDensityPreview(taskRowDensity)
+                    }
+                }
+                SettingsConnectedRow(index = 4, count = 5) {
+                    // Sits with density rather than under Appearance: both are about the shape of
+                    // a task list rather than the app's colours, and they interact — a card at
+                    // Compact is a very different thing from a card at Spacious.
+                    SettingsToggleRow(
+                        title = stringResource(R.string.settings_task_cards),
+                        subtitle = stringResource(R.string.settings_task_cards_desc),
+                        checked = taskCardBackground,
+                        onCheckedChange = { viewModel.setTaskCardBackground(it) }
+                    )
                 }
             }
         }
         }
-
         if (settingsDestination == SettingsDestination.APPEARANCE_DISPLAY) {
-        item {
-            // 3. Display Section
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    var sliderPosition by remember(uiScale) { mutableFloatStateOf(uiScale) }
-                    val presets = listOf("Small" to 0.85f, "Normal" to 1.0f, "Large" to 1.3f)
-                    CompactScaleSliderSetting(
-                        title = stringResource(R.string.settings_ui_size),
-                        description = stringResource(R.string.settings_ui_size_desc),
-                        value = sliderPosition,
-                        onValueChange = { sliderPosition = it },
-                        onValueChangeFinished = { viewModel.setUiScale(sliderPosition) },
-                        valueRange = 0.85f..1.3f,
-                        steps = 8,
-                        presets = presets,
-                        onPresetSelected = { value ->
-                            sliderPosition = value
-                            viewModel.setUiScale(value)
-                        }
-                    )
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-                    var textSliderPosition by remember(textScale) { mutableFloatStateOf(textScale) }
-                    val textPresets = listOf("Small" to 0.85f, "Normal" to 1.0f, "Large" to 1.3f)
-                    CompactScaleSliderSetting(
-                        title = stringResource(R.string.settings_text_size),
-                        description = stringResource(R.string.settings_text_size_desc),
-                        value = textSliderPosition,
-                        onValueChange = { textSliderPosition = it },
-                        onValueChangeFinished = { viewModel.setTextScale(textSliderPosition) },
-                        valueRange = 0.85f..1.3f,
-                        steps = 8,
-                        presets = textPresets,
-                        onPresetSelected = { value ->
-                            textSliderPosition = value
-                            viewModel.setTextScale(value)
-                        }
-                    )
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
+        item(key = "appearance_motion") {
+            SettingsSectionHeader(stringResource(R.string.settings_group_motion))
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                SettingsConnectedRow(index = 0, count = 1) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
                             text = stringResource(R.string.settings_motion_mode),
@@ -1041,102 +1192,85 @@ fun SettingsScreen(
                             }
                         )
                     }
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
+                }
+            }
+        }
+        }
+        if (settingsDestination == SettingsDestination.NAVIGATION_FEATURES) {
+        item(key = "navigation_features_0") {
+            SettingsSectionHeader(stringResource(R.string.settings_group_navigation))
+            // Navigation — everything that changes the bottom nav's shape or contents. Split out
+            // of the old PREFERENCES catch-all, which mixed these with theming and task defaults.
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                SettingsConnectedRow(index = 0, count = 4) {
+                    SettingsToggleRow(
+                        title = stringResource(R.string.settings_floating_bottom_panel),
+                        subtitle = stringResource(R.string.settings_floating_bottom_panel_desc),
+                        checked = floatingBottomNavEnabled,
+                        onCheckedChange = { viewModel.setFloatingBottomNavEnabled(it) }
+                    )
+                }
+                SettingsConnectedRow(index = 1, count = 4) {
+                    SettingsToggleRow(
+                        title = stringResource(R.string.settings_bottom_nav_labels),
+                        subtitle = stringResource(R.string.settings_bottom_nav_labels_desc),
+                        checked = bottomNavLabelsEnabled,
+                        onCheckedChange = { viewModel.setBottomNavLabelsEnabled(it) }
+                    )
+                }
+                SettingsConnectedRow(index = 2, count = 4) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            text = stringResource(R.string.settings_task_row_density),
-                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold)
+                            text = stringResource(R.string.settings_quick_add_position),
+                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium)
                         )
-                        val densityCompactLabel = stringResource(R.string.task_row_density_compact)
-                        val densityComfortableLabel = stringResource(R.string.task_row_density_comfortable)
-                        val densitySpaciousLabel = stringResource(R.string.task_row_density_spacious)
+                        val fabLeftLabel = stringResource(R.string.settings_fab_left)
+                        val fabRightLabel = stringResource(R.string.settings_fab_right)
+                        val fabHiddenLabel = stringResource(R.string.settings_fab_hidden)
                         SegmentedControl(
-                            items = listOf(TaskRowDensity.COMPACT, TaskRowDensity.COMFORTABLE, TaskRowDensity.SPACIOUS),
-                            selectedItem = taskRowDensity,
-                            onItemSelected = { viewModel.setTaskRowDensity(it) },
+                            items = listOf(FabPosition.LEFT, FabPosition.RIGHT, FabPosition.HIDDEN),
+                            selectedItem = fabPosition,
+                            onItemSelected = { viewModel.setFabPosition(it) },
                             labelProvider = {
                                 when (it) {
-                                    TaskRowDensity.COMPACT -> densityCompactLabel
-                                    TaskRowDensity.COMFORTABLE -> densityComfortableLabel
-                                    TaskRowDensity.SPACIOUS -> densitySpaciousLabel
+                                    FabPosition.LEFT -> fabLeftLabel
+                                    FabPosition.RIGHT -> fabRightLabel
+                                    FabPosition.HIDDEN -> fabHiddenLabel
                                 }
                             }
                         )
-                        RowDensityPreview(taskRowDensity)
                     }
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-                    // Sits with density rather than under Appearance: both are about the shape of
-                    // a task list rather than the app's colours, and they interact — a card at
-                    // Compact is a very different thing from a card at Spacious.
-                    SettingsToggleRow(
-                        title = stringResource(R.string.settings_task_cards),
-                        subtitle = stringResource(R.string.settings_task_cards_desc),
-                        checked = taskCardBackground,
-                        onCheckedChange = { viewModel.setTaskCardBackground(it) }
-                    )
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-                    // How dates and times are written. Both default to following the device, which
-                    // is what the app should have done from the start — the old hardcoded patterns
-                    // showed a 24-hour-clock user "5:00 PM" and wrote "Jul 4" in locales that say
-                    // "4 Jul". These change display only; stored values are untouched.
-                    val timeFormatLabels = mapOf(
-                        TimeFormat.SYSTEM to stringResource(R.string.settings_time_format_system),
-                        TimeFormat.TWELVE_HOUR to stringResource(R.string.settings_time_format_12h),
-                        TimeFormat.TWENTY_FOUR_HOUR to stringResource(R.string.settings_time_format_24h)
+                }
+                SettingsConnectedRow(index = 3, count = 4) {
+                    val startupLastUsed = stringResource(R.string.settings_startup_last_used)
+                    val startupLabels = mapOf(
+                        StartupTab.LAST_USED to startupLastUsed,
+                        StartupTab.TODAY to stringResource(R.string.tab_today),
+                        StartupTab.PROJECTS to stringResource(R.string.tab_projects),
+                        StartupTab.PEOPLE to stringResource(R.string.tab_people),
+                        StartupTab.TAGS to stringResource(R.string.tab_tags),
+                        StartupTab.UPCOMING to stringResource(R.string.tab_upcoming)
                     )
                     Box {
                         SettingsRow(
-                            label = stringResource(R.string.settings_time_format),
-                            value = timeFormatLabels[timeFormat].orEmpty(),
-                            onClick = { showTimeFormatMenu = true }
+                            label = stringResource(R.string.settings_startup_tab),
+                            value = startupLabels[startupTab] ?: startupLastUsed,
+                            onClick = { showStartupTabMenu = true }
                         )
-                        YataDropdownMenu(expanded = showTimeFormatMenu, onDismissRequest = { showTimeFormatMenu = false }) {
-                            TimeFormat.entries.forEach { format ->
+                        YataDropdownMenu(expanded = showStartupTabMenu, onDismissRequest = { showStartupTabMenu = false }) {
+                            StartupTab.entries.forEach { tab ->
                                 YataDropdownMenuItem(
-                                    text = { Text(timeFormatLabels[format].orEmpty()) },
+                                    text = { Text(startupLabels[tab] ?: tab.name) },
                                     onClick = {
-                                        viewModel.setTimeFormat(format)
-                                        showTimeFormatMenu = false
-                                    }
-                                )
-                            }
-                        }
-                    }
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-                    val dateFormatLabels = mapOf(
-                        DateFormat.SYSTEM to stringResource(R.string.settings_date_format_system),
-                        DateFormat.DAY_FIRST to stringResource(R.string.settings_date_format_day_first),
-                        DateFormat.MONTH_FIRST to stringResource(R.string.settings_date_format_month_first),
-                        DateFormat.ISO to stringResource(R.string.settings_date_format_iso)
-                    )
-                    Box {
-                        SettingsRow(
-                            label = stringResource(R.string.settings_date_format),
-                            value = dateFormatLabels[dateFormat].orEmpty(),
-                            onClick = { showDateFormatMenu = true }
-                        )
-                        YataDropdownMenu(expanded = showDateFormatMenu, onDismissRequest = { showDateFormatMenu = false }) {
-                            DateFormat.entries.forEach { format ->
-                                YataDropdownMenuItem(
-                                    text = { Text(dateFormatLabels[format].orEmpty()) },
-                                    onClick = {
-                                        viewModel.setDateFormat(format)
-                                        showDateFormatMenu = false
+                                        viewModel.setStartupTab(tab)
+                                        showStartupTabMenu = false
                                     }
                                 )
                             }
                         }
                     }
                     Text(
-                        text = stringResource(R.string.settings_date_format_desc),
+                        text = stringResource(R.string.settings_startup_tab_desc),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1144,763 +1278,617 @@ fun SettingsScreen(
             }
         }
         }
-        if (settingsDestination == SettingsDestination.NAVIGATION_FEATURES) {
-        item {
-            // Navigation — everything that changes the bottom nav's shape or contents. Split out
-            // of the old PREFERENCES catch-all, which mixed these with theming and task defaults.
-            SettingsSectionCard {
-                SettingsToggleRow(
-                    title = stringResource(R.string.settings_floating_bottom_panel),
-                    subtitle = stringResource(R.string.settings_floating_bottom_panel_desc),
-                    checked = floatingBottomNavEnabled,
-                    onCheckedChange = { viewModel.setFloatingBottomNavEnabled(it) }
-                )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                SettingsToggleRow(
-                    title = stringResource(R.string.settings_bottom_nav_labels),
-                    subtitle = stringResource(R.string.settings_bottom_nav_labels_desc),
-                    checked = bottomNavLabelsEnabled,
-                    onCheckedChange = { viewModel.setBottomNavLabelsEnabled(it) }
-                )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = stringResource(R.string.settings_quick_add_position),
-                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium)
+
+        if (settingsDestination == SettingsDestination.INTEGRATIONS) {
+        item(key = "integrations_0") {
+            // Tasker is an automation/integration toggle, not something that changes the nav's
+            // shape — kept in its own card rather than mixed into the nav-shape card above.
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                SettingsConnectedRow(index = 0, count = 1) {
+                    SettingsToggleRow(
+                        title = stringResource(R.string.settings_tasker_integration),
+                        subtitle = stringResource(R.string.settings_tasker_integration_summary),
+                        checked = taskerIntegrationEnabled,
+                        onCheckedChange = { viewModel.setTaskerIntegrationEnabled(it) }
                     )
-                    val fabLeftLabel = stringResource(R.string.settings_fab_left)
-                    val fabRightLabel = stringResource(R.string.settings_fab_right)
-                    val fabHiddenLabel = stringResource(R.string.settings_fab_hidden)
-                    SegmentedControl(
-                        items = listOf(FabPosition.LEFT, FabPosition.RIGHT, FabPosition.HIDDEN),
-                        selectedItem = fabPosition,
-                        onItemSelected = { viewModel.setFabPosition(it) },
-                        labelProvider = {
-                            when (it) {
-                                FabPosition.LEFT -> fabLeftLabel
-                                FabPosition.RIGHT -> fabRightLabel
-                                FabPosition.HIDDEN -> fabHiddenLabel
+                    // Turning this on asks for read-only calendar access; the setting only sticks
+                    // once that's granted, so "on" always means events can actually be shown.
+                    val context = LocalContext.current
+                    val showCalendarEvents by viewModel.showCalendarEvents.collectAsStateWithLifecycle()
+                    val calendarPermission = androidx.activity.compose.rememberLauncherForActivityResult(
+                        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+                    ) { granted ->
+                        if (granted) {
+                            viewModel.setShowCalendarEvents(true)
+                        } else {
+                            android.widget.Toast.makeText(context, context.getString(R.string.settings_calendar_permission_denied), android.widget.Toast.LENGTH_LONG).show()
+                        }
+                    }
+                    SettingsToggleRow(
+                        title = stringResource(R.string.settings_calendar_events),
+                        subtitle = stringResource(R.string.settings_calendar_events_summary),
+                        checked = showCalendarEvents && com.mj.yata.data.calendar.DeviceCalendar.hasPermission(context),
+                        onCheckedChange = { enabled ->
+                            when {
+                                !enabled -> viewModel.setShowCalendarEvents(false)
+                                com.mj.yata.data.calendar.DeviceCalendar.hasPermission(context) -> viewModel.setShowCalendarEvents(true)
+                                else -> calendarPermission.launch(android.Manifest.permission.READ_CALENDAR)
                             }
                         }
                     )
                 }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                val startupLastUsed = stringResource(R.string.settings_startup_last_used)
-                val startupLabels = mapOf(
-                    StartupTab.LAST_USED to startupLastUsed,
-                    StartupTab.TODAY to stringResource(R.string.tab_today),
-                    StartupTab.PROJECTS to stringResource(R.string.tab_projects),
-                    StartupTab.PEOPLE to stringResource(R.string.tab_people),
-                    StartupTab.TAGS to stringResource(R.string.tab_tags),
-                    StartupTab.UPCOMING to stringResource(R.string.tab_upcoming)
-                )
-                Box {
-                    SettingsRow(
-                        label = stringResource(R.string.settings_startup_tab),
-                        value = startupLabels[startupTab] ?: startupLastUsed,
-                        onClick = { showStartupTabMenu = true }
-                    )
-                    YataDropdownMenu(expanded = showStartupTabMenu, onDismissRequest = { showStartupTabMenu = false }) {
-                        StartupTab.entries.forEach { tab ->
-                            YataDropdownMenuItem(
-                                text = { Text(startupLabels[tab] ?: tab.name) },
-                                onClick = {
-                                    viewModel.setStartupTab(tab)
-                                    showStartupTabMenu = false
-                                }
-                            )
-                        }
-                    }
-                }
-                Text(
-                    text = stringResource(R.string.settings_startup_tab_desc),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-        item {
-            // Tasker is an automation/integration toggle, not something that changes the nav's
-            // shape — kept in its own card rather than mixed into the nav-shape card above.
-            SettingsSectionCard {
-                SettingsToggleRow(
-                    title = stringResource(R.string.settings_tasker_integration),
-                    subtitle = stringResource(R.string.settings_tasker_integration_summary),
-                    checked = taskerIntegrationEnabled,
-                    onCheckedChange = { viewModel.setTaskerIntegrationEnabled(it) }
-                )
-                // Turning this on asks for read-only calendar access; the setting only sticks
-                // once that's granted, so "on" always means events can actually be shown.
-                val context = LocalContext.current
-                val showCalendarEvents by viewModel.showCalendarEvents.collectAsStateWithLifecycle()
-                val calendarPermission = androidx.activity.compose.rememberLauncherForActivityResult(
-                    androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
-                ) { granted ->
-                    if (granted) {
-                        viewModel.setShowCalendarEvents(true)
-                    } else {
-                        android.widget.Toast.makeText(context, context.getString(R.string.settings_calendar_permission_denied), android.widget.Toast.LENGTH_LONG).show()
-                    }
-                }
-                SettingsToggleRow(
-                    title = stringResource(R.string.settings_calendar_events),
-                    subtitle = stringResource(R.string.settings_calendar_events_summary),
-                    checked = showCalendarEvents && com.mj.yata.data.calendar.DeviceCalendar.hasPermission(context),
-                    onCheckedChange = { enabled ->
-                        when {
-                            !enabled -> viewModel.setShowCalendarEvents(false)
-                            com.mj.yata.data.calendar.DeviceCalendar.hasPermission(context) -> viewModel.setShowCalendarEvents(true)
-                            else -> calendarPermission.launch(android.Manifest.permission.READ_CALENDAR)
-                        }
-                    }
-                )
             }
         }
         }
 
         if (settingsDestination == SettingsDestination.SOUND_FEEDBACK) {
-        item {
+        item(key = "sound_feedback_0") {
             // Sound & feedback — the app's response to an action, as opposed to its layout.
-            SettingsSectionCard {
-                SettingsToggleRow(
-                    title = stringResource(R.string.settings_completion_sound),
-                    subtitle = stringResource(R.string.settings_completion_sound_desc),
-                    checked = completionSoundEnabled,
-                    onCheckedChange = { viewModel.setCompletionSoundEnabled(it) }
-                )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                SettingsToggleRow(
-                    title = stringResource(R.string.settings_haptic_feedback),
-                    subtitle = stringResource(R.string.settings_haptic_feedback_desc),
-                    checked = hapticsEnabled,
-                    onCheckedChange = { viewModel.setHapticsEnabled(it) }
-                )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-                val systemDefaultVoiceLabel = stringResource(R.string.settings_voice_system_default)
-                val voiceLanguages = remember(systemDefaultVoiceLabel) {
-                    listOf(
-                        "default" to systemDefaultVoiceLabel,
-                        "en-US" to "English (US)",
-                        "en-IN" to "English (India)",
-                        "en-GB" to "English (UK)",
-                        "es-ES" to "Spanish",
-                        "fr-FR" to "French",
-                        "de-DE" to "German",
-                        "hi-IN" to "Hindi",
-                        "ja-JP" to "Japanese",
-                        "zh-CN" to "Chinese",
-                        "pt-BR" to "Portuguese"
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                SettingsConnectedRow(index = 0, count = 2) {
+                    SettingsToggleRow(
+                        title = stringResource(R.string.settings_completion_sound),
+                        subtitle = stringResource(R.string.settings_completion_sound_desc),
+                        checked = completionSoundEnabled,
+                        onCheckedChange = { viewModel.setCompletionSoundEnabled(it) }
                     )
                 }
-                Box {
-                    SettingsPickerSurface(
-                        label = stringResource(R.string.settings_voice_input_language),
-                        value = voiceLanguages.find { it.first == voiceLanguage }?.second ?: systemDefaultVoiceLabel,
-                        onClick = { showVoiceLanguageMenu = true }
+                SettingsConnectedRow(index = 1, count = 2) {
+                    SettingsToggleRow(
+                        title = stringResource(R.string.settings_haptic_feedback),
+                        subtitle = stringResource(R.string.settings_haptic_feedback_desc),
+                        checked = hapticsEnabled,
+                        onCheckedChange = { viewModel.setHapticsEnabled(it) }
                     )
-                    YataDropdownMenu(
-                        expanded = showVoiceLanguageMenu,
-                        onDismissRequest = { showVoiceLanguageMenu = false },
-                        modifier = Modifier.widthIn(min = 220.dp)
-                    ) {
-                        SettingsScrollableDropdownContent(scrollState = voiceLanguageMenuScrollState) {
-                            voiceLanguages.forEach { (code, label) ->
-                                YataDropdownMenuItem(
-                                    text = { Text(label) },
-                                    onClick = {
-                                        viewModel.setVoiceRecognitionLanguage(code)
-                                        showVoiceLanguageMenu = false
-                                    }
-                                )
-                            }
-                        }
-                    }
                 }
             }
         }
         }
 
         if (settingsDestination == SettingsDestination.TASK_DEFAULTS) {
-        item {
+        item(key = "task_defaults_0") {
+            SettingsSectionHeader(stringResource(R.string.settings_group_task_behavior))
             // Task defaults — what a newly created task inherits, plus the calendar/voice
             // conventions the app assumes. Previously buried at the end of PREFERENCES.
-            SettingsSectionCard {
-                // Hidden when the People feature is off: with no people there is nobody to assign
-                // to, so the row would toggle something with no observable effect.
-                if (peopleFeatureEnabled) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                SettingsConnectedRow(index = 0, count = 6) {
+                    // Hidden when the People feature is off: with no people there is nobody to assign
+                    // to, so the row would toggle something with no observable effect.
+                    if (peopleFeatureEnabled) {
+                        SettingsToggleRow(
+                            title = stringResource(R.string.settings_auto_assign),
+                            subtitle = stringResource(R.string.settings_auto_assign_desc),
+                            checked = autoAssignToMe,
+                            onCheckedChange = { viewModel.setAutoAssignToMe(it) }
+                        )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                    }
+
                     SettingsToggleRow(
-                        title = stringResource(R.string.settings_auto_assign),
-                        subtitle = stringResource(R.string.settings_auto_assign_desc),
-                        checked = autoAssignToMe,
-                        onCheckedChange = { viewModel.setAutoAssignToMe(it) }
-                    )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                }
-
-                SettingsToggleRow(
-                    title = stringResource(R.string.settings_today_show_upcoming_when_empty),
-                    subtitle = stringResource(R.string.settings_today_show_upcoming_when_empty_summary),
-                    checked = todayShowUpcomingWhenEmpty,
-                    onCheckedChange = { viewModel.setTodayShowUpcomingWhenEmpty(it) }
-                )
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-                SettingsToggleRow(
-                    title = stringResource(R.string.settings_due_countdown),
-                    subtitle = stringResource(R.string.settings_due_countdown_desc),
-                    checked = dueCountdownEnabled,
-                    onCheckedChange = { viewModel.setDueCountdownEnabled(it) }
-                )
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-                SettingsToggleRow(
-                    title = stringResource(R.string.settings_start_week_sunday),
-                    subtitle = stringResource(R.string.settings_start_week_sunday_desc),
-                    checked = startOfWeekSunday,
-                    onCheckedChange = { viewModel.setStartOfWeekSunday(it) }
-                )
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = stringResource(R.string.settings_undo_window),
-                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium)
-                    )
-                    Text(
-                        text = stringResource(R.string.settings_undo_window_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    // Resolved outside the lambda: labelProvider is not a composable scope.
-                    val undoShort = pluralStringResource(R.plurals.settings_undo_window_value, 4, 4)
-                    val undoMedium = pluralStringResource(R.plurals.settings_undo_window_value, 8, 8)
-                    val undoLong = pluralStringResource(R.plurals.settings_undo_window_value, 15, 15)
-                    SegmentedControl(
-                        items = listOf(4, 8, 15),
-                        selectedItem = undoWindowSeconds,
-                        onItemSelected = { viewModel.setUndoWindowSeconds(it) },
-                        labelProvider = { secs ->
-                            when (secs) {
-                                4 -> undoShort
-                                8 -> undoMedium
-                                else -> undoLong
-                            }
-                        }
+                        title = stringResource(R.string.settings_today_show_upcoming_when_empty),
+                        subtitle = stringResource(R.string.settings_today_show_upcoming_when_empty_summary),
+                        checked = todayShowUpcomingWhenEmpty,
+                        onCheckedChange = { viewModel.setTodayShowUpcomingWhenEmpty(it) }
                     )
                 }
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-                SettingsToggleRow(
-                    title = stringResource(R.string.settings_swipe_actions),
-                    subtitle = stringResource(R.string.settings_swipe_actions_desc),
-                    checked = taskSwipeActionsEnabled,
-                    onCheckedChange = { viewModel.setTaskSwipeActionsEnabled(it) }
-                )
-
-                // Only worth showing when swiping is on at all — otherwise these two configure
-                // something that can't happen.
-                if (taskSwipeActionsEnabled) {
-                    val swipeActionLabels = mapOf(
-                        SwipeAction.NONE to stringResource(R.string.settings_swipe_action_none),
-                        SwipeAction.COMPLETE to stringResource(R.string.settings_swipe_action_complete),
-                        SwipeAction.DELETE to stringResource(R.string.settings_swipe_action_delete),
-                        SwipeAction.SNOOZE_TOMORROW to stringResource(R.string.settings_swipe_action_snooze),
-                        SwipeAction.EDIT_TITLE to stringResource(R.string.settings_swipe_action_edit)
-                    )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                    Box {
-                        SettingsRow(
-                            label = stringResource(R.string.settings_swipe_right_action),
-                            value = swipeActionLabels[swipeRightAction].orEmpty(),
-                            onClick = { showSwipeRightMenu = true }
-                        )
-                        YataDropdownMenu(expanded = showSwipeRightMenu, onDismissRequest = { showSwipeRightMenu = false }) {
-                            SwipeAction.entries.forEach { action ->
-                                YataDropdownMenuItem(
-                                    text = { Text(swipeActionLabels[action].orEmpty()) },
-                                    onClick = {
-                                        viewModel.setSwipeRightAction(action)
-                                        showSwipeRightMenu = false
-                                    }
-                                )
-                            }
-                        }
-                    }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                    Box {
-                        SettingsRow(
-                            label = stringResource(R.string.settings_swipe_left_action),
-                            value = swipeActionLabels[swipeLeftAction].orEmpty(),
-                            onClick = { showSwipeLeftMenu = true }
-                        )
-                        YataDropdownMenu(expanded = showSwipeLeftMenu, onDismissRequest = { showSwipeLeftMenu = false }) {
-                            SwipeAction.entries.forEach { action ->
-                                YataDropdownMenuItem(
-                                    text = { Text(swipeActionLabels[action].orEmpty()) },
-                                    onClick = {
-                                        viewModel.setSwipeLeftAction(action)
-                                        showSwipeLeftMenu = false
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                SettingsToggleRow(
-                    title = stringResource(R.string.settings_confetti),
-                    subtitle = stringResource(R.string.settings_confetti_desc),
-                    checked = confettiEnabled,
-                    onCheckedChange = { viewModel.setConfettiEnabled(it) }
-                )
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = stringResource(R.string.settings_subtask_completion_action),
-                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium)
-                    )
-                    Text(
-                        text = stringResource(R.string.settings_subtask_completion_action_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    val askLabel = stringResource(R.string.settings_subtask_completion_ask)
-                    val autoLabel = stringResource(R.string.settings_subtask_completion_auto)
-                    val nothingLabel = stringResource(R.string.settings_subtask_completion_nothing)
-                    SegmentedControl(
-                        items = listOf(
-                            SubtaskCompletionAction.ASK,
-                            SubtaskCompletionAction.AUTO_COMPLETE,
-                            SubtaskCompletionAction.NOTHING
-                        ),
-                        selectedItem = subtaskCompletionAction,
-                        onItemSelected = { viewModel.setSubtaskCompletionAction(it) },
-                        labelProvider = {
-                            when (it) {
-                                SubtaskCompletionAction.ASK -> askLabel
-                                SubtaskCompletionAction.AUTO_COMPLETE -> autoLabel
-                                SubtaskCompletionAction.NOTHING -> nothingLabel
-                            }
-                        }
+                SettingsConnectedRow(index = 1, count = 6) {
+                    SettingsToggleRow(
+                        title = stringResource(R.string.settings_due_countdown),
+                        subtitle = stringResource(R.string.settings_due_countdown_desc),
+                        checked = dueCountdownEnabled,
+                        onCheckedChange = { viewModel.setDueCountdownEnabled(it) }
                     )
                 }
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-                SettingsSubsectionHeader(text = stringResource(R.string.settings_defaults_group))
-
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = stringResource(R.string.settings_default_due_date),
-                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium)
-                    )
-                    Text(
-                        text = stringResource(R.string.settings_default_due_date_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    val dueTodayLabel = stringResource(R.string.settings_due_today)
-                    val dueTomorrowLabel = stringResource(R.string.settings_due_tomorrow)
-                    val dueNoneLabel = stringResource(R.string.settings_due_none)
-                    SegmentedControl(
-                        items = listOf(DefaultDueDate.TODAY, DefaultDueDate.TOMORROW, DefaultDueDate.NONE),
-                        selectedItem = defaultDueDate,
-                        onItemSelected = { viewModel.setDefaultDueDate(it) },
-                        labelProvider = {
-                            when (it) {
-                                DefaultDueDate.TODAY -> dueTodayLabel
-                                DefaultDueDate.TOMORROW -> dueTomorrowLabel
-                                DefaultDueDate.NONE -> dueNoneLabel
-                            }
-                        }
-                    )
-                }
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = stringResource(R.string.settings_default_priority),
-                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium)
-                    )
-                    val prioNone = stringResource(R.string.settings_priority_none)
-                    val prioLow = stringResource(R.string.settings_priority_low)
-                    val prioMed = stringResource(R.string.settings_priority_med)
-                    val prioHigh = stringResource(R.string.settings_priority_high)
-                    SegmentedControl(
-                        items = listOf("none", "low", "med", "high"),
-                        selectedItem = defaultPriority,
-                        onItemSelected = { viewModel.setDefaultPriority(it) },
-                        labelProvider = {
-                            when (it) {
-                                "low" -> prioLow
-                                "med" -> prioMed
-                                "high" -> prioHigh
-                                else -> prioNone
-                            }
-                        }
-                    )
-                }
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = stringResource(R.string.settings_default_estimate),
-                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium)
-                    )
-                    Text(
-                        text = stringResource(R.string.settings_default_estimate_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    val estimateNoneLabel = stringResource(R.string.task_estimate_none)
-                    val estimateCustomLabel = defaultEstimateMinutes
-                        ?.takeIf { it !in setOf(15, 30, 60) }
-                        ?.let(EstimateUtils::format)
-                        ?: stringResource(R.string.settings_custom)
-                    val selectedEstimateItem = when (defaultEstimateMinutes) {
-                        null -> null
-                        15, 30, 60 -> defaultEstimateMinutes
-                        else -> -1
-                    }
-                    SegmentedControl(
-                        items = listOf<Int?>(null, 15, 30, 60, -1),
-                        selectedItem = selectedEstimateItem,
-                        onItemSelected = { minutes ->
-                            when (minutes) {
-                                null -> viewModel.setDefaultEstimateMinutes(null)
-                                -1 -> {
-                                    defaultEstimateText = defaultEstimateMinutes?.toString() ?: "45"
-                                    showDefaultEstimateDialog = true
-                                }
-                                else -> viewModel.setDefaultEstimateMinutes(minutes)
-                            }
-                        },
-                        labelProvider = { minutes ->
-                            when (minutes) {
-                                null -> estimateNoneLabel
-                                -1 -> estimateCustomLabel
-                                else -> EstimateUtils.format(minutes)
-                            }
-                        }
-                    )
-                }
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-                Box {
-                    SettingsPickerSurface(
-                        label = stringResource(R.string.settings_default_list),
-                        value = lists.find { it.id == defaultListId }?.name ?: stringResource(R.string.settings_none),
-                        onClick = { showDefaultListMenu = true }
-                    )
-                    YataDropdownMenu(
-                        expanded = showDefaultListMenu,
-                        onDismissRequest = { showDefaultListMenu = false },
-                        modifier = Modifier.widthIn(min = 220.dp)
-                    ) {
-                        SettingsScrollableDropdownContent(scrollState = defaultListMenuScrollState) {
-                            YataDropdownMenuItem(
-                                text = { Text(stringResource(R.string.settings_none)) },
-                                onClick = {
-                                    viewModel.setDefaultListId("")
-                                    showDefaultListMenu = false
-                                }
-                            )
-                            lists.forEach { list ->
-                                YataDropdownMenuItem(
-                                    text = { Text(list.name) },
-                                    onClick = {
-                                        viewModel.setDefaultListId(list.id)
-                                        showDefaultListMenu = false
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-                if (projectsFeatureEnabled) {
-                    Box {
-                        SettingsPickerSurface(
-                            label = stringResource(R.string.settings_default_project),
-                            value = activeProjects.find { it.id == defaultProjectId }?.name ?: stringResource(R.string.settings_none),
-                            onClick = { showDefaultProjectMenu = true }
-                        )
-                        YataDropdownMenu(
-                            expanded = showDefaultProjectMenu,
-                            onDismissRequest = { showDefaultProjectMenu = false },
-                            modifier = Modifier.widthIn(min = 220.dp)
-                        ) {
-                            SettingsScrollableDropdownContent(scrollState = defaultProjectMenuScrollState) {
-                                YataDropdownMenuItem(
-                                    text = { Text(stringResource(R.string.settings_none)) },
-                                    onClick = {
-                                        viewModel.setDefaultProjectId("")
-                                        showDefaultProjectMenu = false
-                                    }
-                                )
-                                activeProjects.forEach { project ->
-                                    YataDropdownMenuItem(
-                                        text = { Text(project.name) },
-                                        onClick = {
-                                            viewModel.setDefaultProjectId(project.id)
-                                            showDefaultProjectMenu = false
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                }
-
-                if (tagsFeatureEnabled) {
-                    val selectedDefaultTags = tags.filter { it.id in defaultTagIds }
-                    val defaultTagsValue = when {
-                        tags.isEmpty() -> stringResource(R.string.settings_default_tags_empty)
-                        selectedDefaultTags.isEmpty() -> stringResource(R.string.settings_none)
-                        selectedDefaultTags.size <= 2 -> selectedDefaultTags.joinToString(", ") { it.name }
-                        else -> stringResource(
-                            R.string.settings_default_tags_value_many,
-                            selectedDefaultTags.take(2).joinToString(", ") { it.name },
-                            selectedDefaultTags.size - 2
-                        )
-                    }
-
+                SettingsConnectedRow(index = 2, count = 6) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Box {
-                            SettingsPickerSurface(
-                                label = stringResource(R.string.settings_default_tags),
-                                value = defaultTagsValue,
-                                onClick = {
-                                    if (tags.isNotEmpty()) {
-                                        showDefaultTagsMenu = true
-                                    }
-                                }
-                            )
-                            YataDropdownMenu(
-                                expanded = showDefaultTagsMenu,
-                                onDismissRequest = { showDefaultTagsMenu = false },
-                                modifier = Modifier.widthIn(min = 240.dp)
-                            ) {
-                                SettingsScrollableDropdownContent(scrollState = defaultTagsMenuScrollState) {
-                                    YataDropdownMenuItem(
-                                        text = { Text(stringResource(R.string.settings_default_tags_clear)) },
-                                        onClick = {
-                                            viewModel.setDefaultTagIds(emptySet())
-                                        }
-                                    )
-                                    tags.forEach { tag ->
-                                        val selected = tag.id in defaultTagIds
-                                        YataDropdownMenuItem(
-                                            text = { Text(tag.name) },
-                                            leadingIcon = {
-                                                Checkbox(
-                                                    checked = selected,
-                                                    onCheckedChange = null
-                                                )
-                                            },
-                                            onClick = {
-                                                val updated = if (selected) {
-                                                    defaultTagIds - tag.id
-                                                } else {
-                                                    defaultTagIds + tag.id
-                                                }
-                                                viewModel.setDefaultTagIds(updated)
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-                        }
                         Text(
-                            text = stringResource(R.string.settings_default_tags_desc),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                }
-
-                SettingsRow(
-                    label = stringResource(R.string.settings_default_reminder_time),
-                    value = TaskScheduleUtils.displayTime(defaultReminderHour, defaultReminderMinute),
-                    onClick = { showReminderTimePicker = true }
-                )
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-                run {
-                    val postponementOptions = (1..10).toList()
-                    val postponementLabels = postponementOptions.map { count ->
-                        pluralStringResource(R.plurals.settings_postponement_threshold_value, count, count)
-                    }
-                    var sliderThreshold by remember(postponementWarningThreshold) {
-                        mutableIntStateOf(postponementWarningThreshold)
-                    }
-                    val medThreshold = postponementWarningThresholdFor("med", sliderThreshold)
-                    val highThreshold = postponementWarningThresholdFor("high", sliderThreshold)
-                    StopSliderSetting(
-                        title = stringResource(R.string.settings_postponement_warning_threshold),
-                        description = stringResource(
-                            R.string.settings_postponement_warning_threshold_desc,
-                            medThreshold,
-                            highThreshold
-                        ),
-                        stopLabels = postponementLabels,
-                        selectedIndex = postponementOptions.indexOf(sliderThreshold).coerceAtLeast(0),
-                        onSelect = {
-                            val selected = postponementOptions[it]
-                            sliderThreshold = selected
-                            viewModel.setPostponementWarningThreshold(selected)
-                        }
-                    )
-                }
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onNavigateToHolidayCalendar() }
-                        .padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.settings_holidays),
+                            text = stringResource(R.string.settings_undo_window),
                             style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium)
                         )
                         Text(
-                            text = stringResource(R.string.settings_holidays_desc),
+                            text = stringResource(R.string.settings_undo_window_desc),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                    }
-                    Icon(
-                        imageVector = Icons.Default.ChevronRight,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                    )
-                }
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = stringResource(R.string.settings_date_aliases),
-                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium)
-                    )
-                    Text(
-                        text = stringResource(R.string.settings_date_aliases_summary),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        TextField(
-                            value = newDateAlias,
-                            onValueChange = { newDateAlias = it },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(64.dp),
-                            singleLine = true,
-                            label = { Text(stringResource(R.string.settings_date_alias_word_label)) },
-                            shape = YataCompactFieldShape,
-                            colors = yataFieldColors()
+                        // Resolved outside the lambda: labelProvider is not a composable scope.
+                        val undoShort = pluralStringResource(R.plurals.settings_undo_window_value, 4, 4)
+                        val undoMedium = pluralStringResource(R.plurals.settings_undo_window_value, 8, 8)
+                        val undoLong = pluralStringResource(R.plurals.settings_undo_window_value, 15, 15)
+                        SegmentedControl(
+                            items = listOf(4, 8, 15),
+                            selectedItem = undoWindowSeconds,
+                            onItemSelected = { viewModel.setUndoWindowSeconds(it) },
+                            labelProvider = { secs ->
+                                when (secs) {
+                                    4 -> undoShort
+                                    8 -> undoMedium
+                                    else -> undoLong
+                                }
+                            }
                         )
-                        Box(
-                            modifier = Modifier.height(64.dp)
-                        ) {
-                            Surface(
-                                modifier = Modifier
-                                    .height(64.dp)
-                                    .clickable { showDateAliasTargetMenu = true },
-                                shape = YataCompactFieldShape,
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                border = BorderStroke(
-                                    width = 1.dp,
-                                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)
-                                )
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxHeight()
-                                        .padding(horizontal = 18.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = selectedDateAliasTarget.label,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurface
+                    }
+                }
+                SettingsConnectedRow(index = 3, count = 6) {
+                    SettingsToggleRow(
+                        title = stringResource(R.string.settings_swipe_actions),
+                        subtitle = stringResource(R.string.settings_swipe_actions_desc),
+                        checked = taskSwipeActionsEnabled,
+                        onCheckedChange = { viewModel.setTaskSwipeActionsEnabled(it) }
+                    )
+
+                    // Only worth showing when swiping is on at all — otherwise these two configure
+                    // something that can't happen.
+                    if (taskSwipeActionsEnabled) {
+                        val swipeActionLabels = mapOf(
+                            SwipeAction.NONE to stringResource(R.string.settings_swipe_action_none),
+                            SwipeAction.COMPLETE to stringResource(R.string.settings_swipe_action_complete),
+                            SwipeAction.DELETE to stringResource(R.string.settings_swipe_action_delete),
+                            SwipeAction.SNOOZE_TOMORROW to stringResource(R.string.settings_swipe_action_snooze),
+                            SwipeAction.EDIT_TITLE to stringResource(R.string.settings_swipe_action_edit)
+                        )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                        Box {
+                            SettingsRow(
+                                label = stringResource(R.string.settings_swipe_right_action),
+                                value = swipeActionLabels[swipeRightAction].orEmpty(),
+                                onClick = { showSwipeRightMenu = true }
+                            )
+                            YataDropdownMenu(expanded = showSwipeRightMenu, onDismissRequest = { showSwipeRightMenu = false }) {
+                                SwipeAction.entries.forEach { action ->
+                                    YataDropdownMenuItem(
+                                        text = { Text(swipeActionLabels[action].orEmpty()) },
+                                        onClick = {
+                                            viewModel.setSwipeRightAction(action)
+                                            showSwipeRightMenu = false
+                                        }
                                     )
                                 }
                             }
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                        Box {
+                            SettingsRow(
+                                label = stringResource(R.string.settings_swipe_left_action),
+                                value = swipeActionLabels[swipeLeftAction].orEmpty(),
+                                onClick = { showSwipeLeftMenu = true }
+                            )
+                            YataDropdownMenu(expanded = showSwipeLeftMenu, onDismissRequest = { showSwipeLeftMenu = false }) {
+                                SwipeAction.entries.forEach { action ->
+                                    YataDropdownMenuItem(
+                                        text = { Text(swipeActionLabels[action].orEmpty()) },
+                                        onClick = {
+                                            viewModel.setSwipeLeftAction(action)
+                                            showSwipeLeftMenu = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                SettingsConnectedRow(index = 4, count = 6) {
+                    SettingsToggleRow(
+                        title = stringResource(R.string.settings_confetti),
+                        subtitle = stringResource(R.string.settings_confetti_desc),
+                        checked = confettiEnabled,
+                        onCheckedChange = { viewModel.setConfettiEnabled(it) }
+                    )
+                }
+                SettingsConnectedRow(index = 5, count = 6) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = stringResource(R.string.settings_subtask_completion_action),
+                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium)
+                        )
+                        Text(
+                            text = stringResource(R.string.settings_subtask_completion_action_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        val askLabel = stringResource(R.string.settings_subtask_completion_ask)
+                        val autoLabel = stringResource(R.string.settings_subtask_completion_auto)
+                        val nothingLabel = stringResource(R.string.settings_subtask_completion_nothing)
+                        SegmentedControl(
+                            items = listOf(
+                                SubtaskCompletionAction.ASK,
+                                SubtaskCompletionAction.AUTO_COMPLETE,
+                                SubtaskCompletionAction.NOTHING
+                            ),
+                            selectedItem = subtaskCompletionAction,
+                            onItemSelected = { viewModel.setSubtaskCompletionAction(it) },
+                            labelProvider = {
+                                when (it) {
+                                    SubtaskCompletionAction.ASK -> askLabel
+                                    SubtaskCompletionAction.AUTO_COMPLETE -> autoLabel
+                                    SubtaskCompletionAction.NOTHING -> nothingLabel
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+        }
+        item(key = "task_defaults_values") {
+            SettingsSectionHeader(stringResource(R.string.settings_defaults_group))
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                SettingsConnectedRow(index = 0, count = 6) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = stringResource(R.string.settings_default_due_date),
+                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium)
+                        )
+                        Text(
+                            text = stringResource(R.string.settings_default_due_date_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        val dueTodayLabel = stringResource(R.string.settings_due_today)
+                        val dueTomorrowLabel = stringResource(R.string.settings_due_tomorrow)
+                        val dueNoneLabel = stringResource(R.string.settings_due_none)
+                        SegmentedControl(
+                            items = listOf(DefaultDueDate.TODAY, DefaultDueDate.TOMORROW, DefaultDueDate.NONE),
+                            selectedItem = defaultDueDate,
+                            onItemSelected = { viewModel.setDefaultDueDate(it) },
+                            labelProvider = {
+                                when (it) {
+                                    DefaultDueDate.TODAY -> dueTodayLabel
+                                    DefaultDueDate.TOMORROW -> dueTomorrowLabel
+                                    DefaultDueDate.NONE -> dueNoneLabel
+                                }
+                            }
+                        )
+                    }
+                }
+                SettingsConnectedRow(index = 1, count = 6) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = stringResource(R.string.settings_default_priority),
+                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium)
+                        )
+                        val prioNone = stringResource(R.string.settings_priority_none)
+                        val prioLow = stringResource(R.string.settings_priority_low)
+                        val prioMed = stringResource(R.string.settings_priority_med)
+                        val prioHigh = stringResource(R.string.settings_priority_high)
+                        SegmentedControl(
+                            items = listOf("none", "low", "med", "high"),
+                            selectedItem = defaultPriority,
+                            onItemSelected = { viewModel.setDefaultPriority(it) },
+                            labelProvider = {
+                                when (it) {
+                                    "low" -> prioLow
+                                    "med" -> prioMed
+                                    "high" -> prioHigh
+                                    else -> prioNone
+                                }
+                            }
+                        )
+                    }
+                }
+                SettingsConnectedRow(index = 2, count = 6) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = stringResource(R.string.settings_default_estimate),
+                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium)
+                        )
+                        Text(
+                            text = stringResource(R.string.settings_default_estimate_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        val estimateNoneLabel = stringResource(R.string.task_estimate_none)
+                        val estimateCustomLabel = defaultEstimateMinutes
+                            ?.takeIf { it !in setOf(15, 30, 60) }
+                            ?.let(EstimateUtils::format)
+                            ?: stringResource(R.string.settings_custom)
+                        val selectedEstimateItem = when (defaultEstimateMinutes) {
+                            null -> null
+                            15, 30, 60 -> defaultEstimateMinutes
+                            else -> -1
+                        }
+                        SegmentedControl(
+                            items = listOf<Int?>(null, 15, 30, 60, -1),
+                            selectedItem = selectedEstimateItem,
+                            onItemSelected = { minutes ->
+                                when (minutes) {
+                                    null -> viewModel.setDefaultEstimateMinutes(null)
+                                    -1 -> {
+                                        defaultEstimateText = defaultEstimateMinutes?.toString() ?: "45"
+                                        showDefaultEstimateDialog = true
+                                    }
+                                    else -> viewModel.setDefaultEstimateMinutes(minutes)
+                                }
+                            },
+                            labelProvider = { minutes ->
+                                when (minutes) {
+                                    null -> estimateNoneLabel
+                                    -1 -> estimateCustomLabel
+                                    else -> EstimateUtils.format(minutes)
+                                }
+                            }
+                        )
+                    }
+                }
+                SettingsConnectedRow(index = 3, count = 6) {
+                    Box {
+                        SettingsPickerSurface(
+                            label = stringResource(R.string.settings_default_list),
+                            value = lists.find { it.id == defaultListId }?.name ?: stringResource(R.string.settings_none),
+                            onClick = { showDefaultListMenu = true }
+                        )
+                        YataDropdownMenu(
+                            expanded = showDefaultListMenu,
+                            onDismissRequest = { showDefaultListMenu = false },
+                            modifier = Modifier.widthIn(min = 220.dp)
+                        ) {
+                            SettingsScrollableDropdownContent(scrollState = defaultListMenuScrollState) {
+                                YataDropdownMenuItem(
+                                    text = { Text(stringResource(R.string.settings_none)) },
+                                    onClick = {
+                                        viewModel.setDefaultListId("")
+                                        showDefaultListMenu = false
+                                    }
+                                )
+                                lists.forEach { list ->
+                                    YataDropdownMenuItem(
+                                        text = { Text(list.name) },
+                                        onClick = {
+                                            viewModel.setDefaultListId(list.id)
+                                            showDefaultListMenu = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                SettingsConnectedRow(index = 4, count = 6) {
+                    if (projectsFeatureEnabled) {
+                        Box {
+                            SettingsPickerSurface(
+                                label = stringResource(R.string.settings_default_project),
+                                value = activeProjects.find { it.id == defaultProjectId }?.name ?: stringResource(R.string.settings_none),
+                                onClick = { showDefaultProjectMenu = true }
+                            )
                             YataDropdownMenu(
-                                expanded = showDateAliasTargetMenu,
-                                onDismissRequest = { showDateAliasTargetMenu = false },
-                                modifier = Modifier.widthIn(min = 168.dp)
+                                expanded = showDefaultProjectMenu,
+                                onDismissRequest = { showDefaultProjectMenu = false },
+                                modifier = Modifier.widthIn(min = 220.dp)
                             ) {
-                                SettingsScrollableDropdownContent(scrollState = dateAliasTargetMenuScrollState) {
-                                    DateAliasTarget.entries.forEach { target ->
+                                SettingsScrollableDropdownContent(scrollState = defaultProjectMenuScrollState) {
+                                    YataDropdownMenuItem(
+                                        text = { Text(stringResource(R.string.settings_none)) },
+                                        onClick = {
+                                            viewModel.setDefaultProjectId("")
+                                            showDefaultProjectMenu = false
+                                        }
+                                    )
+                                    activeProjects.forEach { project ->
                                         YataDropdownMenuItem(
-                                            text = { Text(target.label) },
+                                            text = { Text(project.name) },
                                             onClick = {
-                                                selectedDateAliasTarget = target
-                                                showDateAliasTargetMenu = false
+                                                viewModel.setDefaultProjectId(project.id)
+                                                showDefaultProjectMenu = false
                                             }
                                         )
                                     }
                                 }
                             }
                         }
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                     }
-                    Button(
-                        onClick = {
-                            viewModel.addDateAlias(newDateAlias, selectedDateAliasTarget)
-                            newDateAlias = ""
-                        },
-                        enabled = newDateAlias.isNotBlank()
-                    ) {
-                        Text(stringResource(R.string.settings_add_alias))
-                    }
-                    val aliases = dateAliasDefinitions.mapNotNull(DateAliasDefinition::decode).sortedBy { it.alias }
-                    if (aliases.isNotEmpty()) {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(aliases, key = { it.encode() }) { alias ->
-                                AssistChip(
-                                    onClick = {},
-                                    label = { Text(stringResource(R.string.settings_date_alias_mapping, alias.alias, alias.target.label)) },
-                                    trailingIcon = {
-                                        IconButton(
-                                            onClick = { viewModel.removeDateAlias(alias.encode()) },
-                                            modifier = Modifier.size(24.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.Close,
-                                                contentDescription = stringResource(R.string.cd_remove_alias, alias.alias),
-                                                modifier = Modifier.size(16.dp)
-                                            )
+
+                    if (tagsFeatureEnabled) {
+                        val selectedDefaultTags = tags.filter { it.id in defaultTagIds }
+                        val defaultTagsValue = when {
+                            tags.isEmpty() -> stringResource(R.string.settings_default_tags_empty)
+                            selectedDefaultTags.isEmpty() -> stringResource(R.string.settings_none)
+                            selectedDefaultTags.size <= 2 -> selectedDefaultTags.joinToString(", ") { it.name }
+                            else -> stringResource(
+                                R.string.settings_default_tags_value_many,
+                                selectedDefaultTags.take(2).joinToString(", ") { it.name },
+                                selectedDefaultTags.size - 2
+                            )
+                        }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Box {
+                                SettingsPickerSurface(
+                                    label = stringResource(R.string.settings_default_tags),
+                                    value = defaultTagsValue,
+                                    onClick = {
+                                        if (tags.isNotEmpty()) {
+                                            showDefaultTagsMenu = true
                                         }
                                     }
                                 )
+                                YataDropdownMenu(
+                                    expanded = showDefaultTagsMenu,
+                                    onDismissRequest = { showDefaultTagsMenu = false },
+                                    modifier = Modifier.widthIn(min = 240.dp)
+                                ) {
+                                    SettingsScrollableDropdownContent(scrollState = defaultTagsMenuScrollState) {
+                                        YataDropdownMenuItem(
+                                            text = { Text(stringResource(R.string.settings_default_tags_clear)) },
+                                            onClick = {
+                                                viewModel.setDefaultTagIds(emptySet())
+                                            }
+                                        )
+                                        tags.forEach { tag ->
+                                            val selected = tag.id in defaultTagIds
+                                            YataDropdownMenuItem(
+                                                text = { Text(tag.name) },
+                                                leadingIcon = {
+                                                    Checkbox(
+                                                        checked = selected,
+                                                        onCheckedChange = null
+                                                    )
+                                                },
+                                                onClick = {
+                                                    val updated = if (selected) {
+                                                        defaultTagIds - tag.id
+                                                    } else {
+                                                        defaultTagIds + tag.id
+                                                    }
+                                                    viewModel.setDefaultTagIds(updated)
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            Text(
+                                text = stringResource(R.string.settings_default_tags_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                    }
+
+                    SettingsRow(
+                        label = stringResource(R.string.settings_default_reminder_time),
+                        value = TaskScheduleUtils.displayTime(defaultReminderHour, defaultReminderMinute),
+                        onClick = { showReminderTimePicker = true }
+                    )
+                }
+                SettingsConnectedRow(index = 5, count = 6) {
+                    run {
+                        val postponementOptions = (1..10).toList()
+                        val postponementLabels = postponementOptions.map { count ->
+                            pluralStringResource(R.plurals.settings_postponement_threshold_value, count, count)
+                        }
+                        var sliderThreshold by remember(postponementWarningThreshold) {
+                            mutableIntStateOf(postponementWarningThreshold)
+                        }
+                        val medThreshold = postponementWarningThresholdFor("med", sliderThreshold)
+                        val highThreshold = postponementWarningThresholdFor("high", sliderThreshold)
+                        StopSliderSetting(
+                            title = stringResource(R.string.settings_postponement_warning_threshold),
+                            description = stringResource(
+                                R.string.settings_postponement_warning_threshold_desc,
+                                medThreshold,
+                                highThreshold
+                            ),
+                            stopLabels = postponementLabels,
+                            selectedIndex = postponementOptions.indexOf(sliderThreshold).coerceAtLeast(0),
+                            onSelect = {
+                                val selected = postponementOptions[it]
+                                sliderThreshold = selected
+                                viewModel.setPostponementWarningThreshold(selected)
+                            }
+                        )
+                    }
+                }
+            }
+        }
+        item(key = "task_date_aliases") {
+            SettingsSectionHeader(stringResource(R.string.settings_group_quick_add))
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                SettingsConnectedRow(index = 0, count = 1) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = stringResource(R.string.settings_date_aliases),
+                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium)
+                        )
+                        Text(
+                            text = stringResource(R.string.settings_date_aliases_summary),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TextField(
+                                value = newDateAlias,
+                                onValueChange = { newDateAlias = it },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(64.dp),
+                                singleLine = true,
+                                label = { Text(stringResource(R.string.settings_date_alias_word_label)) },
+                                shape = YataCompactFieldShape,
+                                colors = yataFieldColors()
+                            )
+                            Box(
+                                modifier = Modifier.height(64.dp)
+                            ) {
+                                Surface(
+                                    modifier = Modifier
+                                        .height(64.dp)
+                                        .clickable { showDateAliasTargetMenu = true },
+                                    shape = YataCompactFieldShape,
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    border = BorderStroke(
+                                        width = 1.dp,
+                                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)
+                                    )
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxHeight()
+                                            .padding(horizontal = 18.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = selectedDateAliasTarget.label,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                }
+                                YataDropdownMenu(
+                                    expanded = showDateAliasTargetMenu,
+                                    onDismissRequest = { showDateAliasTargetMenu = false },
+                                    modifier = Modifier.widthIn(min = 168.dp)
+                                ) {
+                                    SettingsScrollableDropdownContent(scrollState = dateAliasTargetMenuScrollState) {
+                                        DateAliasTarget.entries.forEach { target ->
+                                            YataDropdownMenuItem(
+                                                text = { Text(target.label) },
+                                                onClick = {
+                                                    selectedDateAliasTarget = target
+                                                    showDateAliasTargetMenu = false
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Button(
+                            onClick = {
+                                viewModel.addDateAlias(newDateAlias, selectedDateAliasTarget)
+                                newDateAlias = ""
+                            },
+                            enabled = newDateAlias.isNotBlank()
+                        ) {
+                            Text(stringResource(R.string.settings_add_alias))
+                        }
+                        val aliases = dateAliasDefinitions.mapNotNull(DateAliasDefinition::decode).sortedBy { it.alias }
+                        if (aliases.isNotEmpty()) {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(aliases, key = { it.encode() }) { alias ->
+                                    AssistChip(
+                                        onClick = {},
+                                        label = { Text(stringResource(R.string.settings_date_alias_mapping, alias.alias, alias.target.label)) },
+                                        trailingIcon = {
+                                            IconButton(
+                                                onClick = { viewModel.removeDateAlias(alias.encode()) },
+                                                modifier = Modifier.size(24.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Close,
+                                                    contentDescription = stringResource(R.string.cd_remove_alias, alias.alias),
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
@@ -1909,17 +1897,11 @@ fun SettingsScreen(
         }
         }
         if (settingsDestination == SettingsDestination.NOTIFICATIONS) {
-        item {
+        item(key = "notifications_0") {
             // Notifications Section — Android (especially Samsung/One UI) silently downgrades
             // reminders to a fuzzy ~1hr-late delivery window, or kills them outright in Doze,
             // unless these two OS-level permissions are granted. Neither is requestable at
             // runtime like POST_NOTIFICATIONS — the user has to grant them from system settings.
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     var notificationsEnabled by remember { mutableStateOf(NotificationPermissionUtils.areNotificationsEnabled(context)) }
                     var exactAlarmsAllowed by remember { mutableStateOf(NotificationPermissionUtils.canScheduleExactAlarms(context)) }
                     var batteryUnrestricted by remember { mutableStateOf(NotificationPermissionUtils.isIgnoringBatteryOptimizations(context)) }
@@ -1939,6 +1921,8 @@ fun SettingsScreen(
                         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
                     }
 
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                SettingsConnectedRow(index = 0, count = 8) {
                     Surface(
                         color = if (notificationsEnabled && exactAlarmsAllowed && batteryUnrestricted) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.errorContainer,
                         shape = RoundedCornerShape(12.dp)
@@ -1960,9 +1944,8 @@ fun SettingsScreen(
                         deniedSubtitle = stringResource(R.string.settings_notification_access_denied),
                         onClick = { NotificationPermissionUtils.openNotificationSettings(context) }
                     )
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
+                }
+                SettingsConnectedRow(index = 1, count = 8) {
                     NotificationPermissionRow(
                         title = stringResource(R.string.settings_exact_alarm_timing),
                         granted = exactAlarmsAllowed,
@@ -1970,9 +1953,8 @@ fun SettingsScreen(
                         deniedSubtitle = stringResource(R.string.settings_exact_alarm_denied),
                         onClick = { NotificationPermissionUtils.openExactAlarmSettings(context) }
                     )
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
+                }
+                SettingsConnectedRow(index = 2, count = 8) {
                     NotificationPermissionRow(
                         title = stringResource(R.string.settings_background_delivery),
                         granted = batteryUnrestricted,
@@ -1980,9 +1962,8 @@ fun SettingsScreen(
                         deniedSubtitle = stringResource(R.string.settings_background_delivery_denied),
                         onClick = { NotificationPermissionUtils.requestIgnoreBatteryOptimizations(context) }
                     )
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
+                }
+                SettingsConnectedRow(index = 3, count = 8) {
                     // These two workers previously ran unconditionally with no way to silence
                     // them. Rescheduling happens here rather than only in YataApplication so a
                     // change applies now instead of at next launch.
@@ -2007,9 +1988,8 @@ fun SettingsScreen(
                             onClick = { showAgendaTimePicker = true }
                         )
                     }
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
+                }
+                SettingsConnectedRow(index = 4, count = 8) {
                     SettingsToggleRow(
                         title = stringResource(R.string.settings_overdue_nudges),
                         subtitle = stringResource(R.string.settings_overdue_nudges_desc),
@@ -2023,9 +2003,8 @@ fun SettingsScreen(
                             }
                         }
                     )
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
+                }
+                SettingsConnectedRow(index = 5, count = 8) {
                     SettingsToggleRow(
                         title = stringResource(R.string.settings_quiet_hours),
                         subtitle = stringResource(R.string.settings_quiet_hours_desc),
@@ -2047,9 +2026,8 @@ fun SettingsScreen(
                             )
                         }
                     }
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
+                }
+                SettingsConnectedRow(index = 6, count = 8) {
                     // Sound and vibration are per-channel and belong to Android, not to us —
                     // reimplementing a tone picker here would only fight the system UI, which
                     // already does it per notification type. This just points at it.
@@ -2063,9 +2041,8 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
+                }
+                SettingsConnectedRow(index = 7, count = 8) {
                     Text(stringResource(R.string.settings_quick_snooze_times), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
                     Text(
                         stringResource(R.string.settings_quick_snooze_times_desc),
@@ -2087,15 +2064,10 @@ fun SettingsScreen(
         }
         }
         if (settingsDestination == SettingsDestination.NAVIGATION_FEATURES) {
-        item {
+        item(key = "navigation_features_1") {
+            SettingsSectionHeader(stringResource(R.string.settings_group_tabs))
             // Features Section — hides the entire tab/pickers/chips for a feature, but never
             // touches stored data, so re-enabling shows everything exactly as it was.
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     // Guard against hiding every tab and stranding the user with an empty
                     // bottom nav — the last remaining visible tab can't be switched off.
                     val visibleTabCount = listOf(
@@ -2103,34 +2075,40 @@ fun SettingsScreen(
                         projectsFeatureEnabled, peopleFeatureEnabled, tagsFeatureEnabled
                     ).count { it }
 
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                SettingsConnectedRow(index = 0, count = 5) {
                     FeatureToggleRow(
                         title = stringResource(R.string.settings_today_tab),
                         checked = todayTabEnabled,
                         onCheckedChange = { viewModel.setTodayTabEnabled(it) },
                         enabled = !todayTabEnabled || visibleTabCount > 1
                     )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                }
+                SettingsConnectedRow(index = 1, count = 5) {
                     FeatureToggleRow(
                         title = stringResource(R.string.settings_upcoming_tab),
                         checked = upcomingTabEnabled,
                         onCheckedChange = { viewModel.setUpcomingTabEnabled(it) },
                         enabled = !upcomingTabEnabled || visibleTabCount > 1
                     )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                }
+                SettingsConnectedRow(index = 2, count = 5) {
                     FeatureToggleRow(
                         title = stringResource(R.string.settings_projects),
                         checked = projectsFeatureEnabled,
                         onCheckedChange = { viewModel.setProjectsFeatureEnabled(it) },
                         enabled = !projectsFeatureEnabled || visibleTabCount > 1
                     )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                }
+                SettingsConnectedRow(index = 3, count = 5) {
                     FeatureToggleRow(
                         title = stringResource(R.string.settings_people),
                         checked = peopleFeatureEnabled,
                         onCheckedChange = { viewModel.setPeopleFeatureEnabled(it) },
                         enabled = !peopleFeatureEnabled || visibleTabCount > 1
                     )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                }
+                SettingsConnectedRow(index = 4, count = 5) {
                     FeatureToggleRow(
                         title = stringResource(R.string.settings_tags),
                         checked = tagsFeatureEnabled,
@@ -2142,7 +2120,8 @@ fun SettingsScreen(
         }
         }
         if (settingsDestination == SettingsDestination.NAVIGATION_FEATURES) {
-        item {
+        item(key = "navigation_features_2") {
+            SettingsSectionHeader(stringResource(R.string.settings_group_manage))
             // Manage Section — tap-through to the People/Tags/Projects tabs, per handoff's Settings "Manage" rows.
             // Purely a visibility toggle (see Features section above), so each row/divider fades
             // and collapses in and out in step with its feature flag rather than popping instantly.
@@ -2184,7 +2163,7 @@ fun SettingsScreen(
         }
         }
         if (settingsDestination == SettingsDestination.PRIVACY_SECURITY) {
-        item {
+        item(key = "privacy_security_0") {
             // Privacy & Security Section
             val context = LocalContext.current
             val platformCredentialAvailable = remember {
@@ -2201,12 +2180,8 @@ fun SettingsScreen(
             val appLockHasUnlockPath = hasAppLockUnlockPath(platformCredentialAvailable, appLockPinSet)
             var showPinDialog by remember { mutableStateOf(false) }
 
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                SettingsConnectedRow(index = 0, count = 1) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -2306,692 +2281,278 @@ fun SettingsScreen(
         }
         }
         if (settingsDestination == SettingsDestination.DATA_MANAGEMENT) {
-        item {
+        item(key = "data_management_0") {
             // Import & Export — bringing data in from, or sending it out to, another format/app.
             // Manual whole-app backup/restore lives in Backup & Sync next to the automatic kind.
-            SettingsSectionCard {
-                SettingsSubsectionHeader(text = stringResource(R.string.settings_import_export_group))
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(enabled = !demoModeEnabled) { onImportRequested() }
-                        .padding(vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.CloudDownload,
-                        contentDescription = stringResource(R.string.settings_import_data),
-                        tint = MaterialTheme.colorScheme.tertiary
-                    )
-                    Spacer(modifier = Modifier.width(16.dp))
-                    Column {
-                        Text(
-                            text = stringResource(R.string.settings_restore_from_file),
-                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold)
-                        )
-                        Text(
-                            text = stringResource(R.string.settings_restore_from_file_summary),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onImportPlainTextRequested() }
-                        .padding(vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.CloudDownload,
-                        contentDescription = stringResource(R.string.settings_import_csv_or_text),
-                        tint = MaterialTheme.colorScheme.tertiary
-                    )
-                    Spacer(modifier = Modifier.width(16.dp))
-                    Column {
-                        Text(
-                            text = stringResource(R.string.settings_import_csv),
-                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold)
-                        )
-                        Text(
-                            text = stringResource(R.string.settings_import_csv_summary),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onImportMarkdownRequested() }
-                        .padding(vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.CloudDownload,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.tertiary
-                    )
-                    Spacer(modifier = Modifier.width(16.dp))
-                    Column {
-                        Text(
-                            text = stringResource(R.string.markdown_import_title),
-                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold)
-                        )
-                        Text(
-                            text = stringResource(R.string.markdown_import_summary),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onExportCsvRequested() }
-                        .padding(vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.CloudUpload,
-                        contentDescription = stringResource(R.string.settings_export_csv),
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Spacer(modifier = Modifier.width(16.dp))
-                    Column {
-                        Text(
-                            text = stringResource(R.string.settings_export_csv),
-                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold)
-                        )
-                        Text(
-                            text = stringResource(R.string.settings_export_csv_summary),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onExportIcsRequested() }
-                        .padding(vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.CalendarMonth,
-                        contentDescription = stringResource(R.string.settings_export_to_calendar),
-                        tint = MaterialTheme.colorScheme.secondary
-                    )
-                    Spacer(modifier = Modifier.width(16.dp))
-                    Column {
-                        Text(
-                            text = stringResource(R.string.settings_export_calendar),
-                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold)
-                        )
-                        Text(
-                            text = stringResource(R.string.settings_export_calendar_summary),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-        }
-        item {
-            // Task Lifecycle — where completed/deleted tasks go and how long they stay there.
-            SettingsSectionCard {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.settings_task_lifecycle),
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
-                    )
-                    Text(
-                        text = stringResource(R.string.settings_task_lifecycle_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onNavigateToTrash() }
-                        .padding(vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Delete,
-                        contentDescription = stringResource(R.string.trash_title),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.width(16.dp))
-                    Column {
-                        Text(
-                            text = stringResource(R.string.trash_title),
-                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold)
-                        )
-                        Text(
-                            // Reflects the configured retention rather than claiming a fixed
-                            // 30 days, which stopped being true once this became a setting.
-                            text = if (trashRetentionDays <= 0) {
-                                stringResource(R.string.settings_trash_kept_forever)
-                            } else {
-                                pluralStringResource(
-                                    R.plurals.settings_trash_kept_days,
-                                    trashRetentionDays,
-                                    trashRetentionDays
-                                )
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-                run {
-                    val trashRetentionOptions = listOf(1, 3, 7, 14, 30, 60, 90, 180, 0)
-                    val trashRetentionLabels = trashRetentionOptions.map { days ->
-                        if (days <= 0) {
-                            stringResource(R.string.settings_trash_forever)
-                        } else {
-                            pluralStringResource(R.plurals.settings_trash_days_value, days, days)
-                        }
-                    }
-                    StopSliderSetting(
-                        title = stringResource(R.string.settings_trash_retention),
-                        stopLabels = trashRetentionLabels,
-                        selectedIndex = trashRetentionOptions.indexOf(trashRetentionDays).coerceAtLeast(0),
-                        onSelect = { viewModel.setTrashRetentionDays(trashRetentionOptions[it]) }
-                    )
-                }
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onNavigateToArchive() }
-                        .padding(vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Archive,
-                        contentDescription = stringResource(R.string.archive_title),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.width(16.dp))
-                    Column {
-                        Text(
-                            text = stringResource(R.string.archive_title),
-                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold)
-                        )
-                        Text(
-                            text = stringResource(R.string.settings_archive_desc),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-                run {
-                    // Off by default — silently shelving a user's completed tasks without
-                    // them asking would look like data loss.
-                    val autoArchiveOptions = listOf(0, 1, 3, 7, 14, 30, 60, 90)
-                    val autoArchiveLabels = autoArchiveOptions.map { days ->
-                        if (days <= 0) {
-                            stringResource(R.string.settings_auto_archive_off)
-                        } else {
-                            pluralStringResource(R.plurals.settings_auto_archive_value, days, days)
-                        }
-                    }
-                    StopSliderSetting(
-                        title = stringResource(R.string.settings_auto_archive),
-                        stopLabels = autoArchiveLabels,
-                        selectedIndex = autoArchiveOptions.indexOf(autoArchiveDays).coerceAtLeast(0),
-                        onSelect = { viewModel.setAutoArchiveDays(autoArchiveOptions[it]) }
-                    )
-                }
-            }
-        }
-        item {
-            // Danger Zone — irreversible. Kept as its own card so it isn't scanned past as just
-            // another row in the middle of routine import/export/lifecycle settings.
-            SettingsSectionCard {
-                SettingsSubsectionHeader(text = stringResource(R.string.settings_danger_zone_group))
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(enabled = !isDeletingAll) { showDeleteAllDialog = true }
-                        .padding(vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.DeleteForever,
-                        contentDescription = stringResource(R.string.settings_delete_all_data),
-                        tint = MaterialTheme.colorScheme.error
-                    )
-                    Spacer(modifier = Modifier.width(16.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.settings_delete_all_data),
-                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.error
-                        )
-                        Text(
-                            text = stringResource(R.string.settings_delete_all_data_summary),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    if (isDeletingAll) {
-                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                    }
-                }
-            }
-        }
-        }
-        if (settingsDestination == SettingsDestination.BACKUP_SYNC) {
-        if (demoModeEnabled) {
-            item {
-                Text(
-                    text = stringResource(R.string.demo_mode_sync_disabled),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(vertical = 8.dp)
-                )
-            }
-        }
-        item {
-            // 4. Remote Backup Section: off-device destinations live together so the user can
-            // reason about "where else is my data copied?" without jumping between cards.
-            SettingsSectionCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.CloudSync,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Spacer(modifier = Modifier.width(16.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.settings_cloud_backup),
-                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold)
-                        )
-                        Text(
-                            text = stringResource(R.string.settings_cloud_backup_summary),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                modifier = Modifier.weight(1f),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Dns,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
-                                Spacer(modifier = Modifier.width(16.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = stringResource(R.string.settings_sftp_backup),
-                                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium)
-                                    )
-                                    Text(
-                                        text = if (!remoteConfigured) {
-                                            stringResource(R.string.settings_sftp_backup_summary)
-                                        } else if (isGitHubProtocol) {
-                                            "GitHub: $githubOwner/$githubRepo${githubBranch.takeIf { it.isNotBlank() }?.let { " @ $it" } ?: ""}"
-                                        } else {
-                                            val protocolLabel = when {
-                                                isFtpProtocol && ftpUseTls -> "FTPS"
-                                                isFtpProtocol -> "FTP"
-                                                else -> "SFTP"
-                                            }
-                                            "$sftpUsername@$sftpHost:$sftpPort ($protocolLabel)"
-                                        },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                            Switch(
-                                checked = sftpBackupEnabled,
-                                onCheckedChange = { viewModel.setSftpBackupEnabled(it) }
-                            )
-                        }
-
-                        run {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { onNavigateToRemoteSync() }
-                                    .padding(vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = stringResource(R.string.settings_sftp_configure_server),
-                                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium)
-                                    )
-                                    Text(
-                                        text = if (!remoteConfigured) {
-                                            stringResource(R.string.settings_sftp_not_configured)
-                                        } else if (isGitHubProtocol) {
-                                            "GitHub: $githubOwner/$githubRepo${githubBranch.takeIf { it.isNotBlank() }?.let { " @ $it" } ?: ""}"
-                                        } else {
-                                            val protocolLabel = when {
-                                                isFtpProtocol && ftpUseTls -> "FTPS"
-                                                isFtpProtocol -> "FTP"
-                                                else -> "SFTP"
-                                            }
-                                            "$sftpUsername@$sftpHost:$sftpPort ($protocolLabel)"
-                                        },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Icon(
-                                    imageVector = Icons.Default.ChevronRight,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-
-                            // Compare/restore/clear-lock are gated on the toggle, not just on being
-                            // configured -- when it's off, cloud sync is meant to be fully paused,
-                            // not just "no longer automatic." Configure server above stays reachable
-                            // either way so turning it on doesn't require re-entering credentials.
-                            if (sftpBackupEnabled) {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable(
-                                        enabled = remoteConfigured && !isLoadingBackupDiff
-                                    ) {
-                                        showBackupDiffDialog = true
-                                        isLoadingBackupDiff = true
-                                        backupDiffResult = null
-                                        backupDiffError = null
-                                        viewModel.compareWithLastSelfHostedBackup { result ->
-                                            isLoadingBackupDiff = false
-                                            result.fold(
-                                                onSuccess = { backupDiffResult = it },
-                                                onFailure = {
-                                                    backupDiffError = it.message ?: "Couldn't compare with backup"
-                                                }
-                                            )
-                                        }
-                                    }
-                                    .padding(vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.CompareArrows,
-                                    contentDescription = stringResource(R.string.settings_compare_with_backup_2),
-                                    tint = if (remoteConfigured) {
-                                        MaterialTheme.colorScheme.tertiary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                                    }
-                                )
-                                Spacer(modifier = Modifier.width(16.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = stringResource(R.string.settings_compare_with_backup),
-                                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
-                                        color = if (remoteConfigured) {
-                                            MaterialTheme.colorScheme.onSurface
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
-                                        }
-                                    )
-                                    if (!remoteConfigured) {
-                                        Text(
-                                            text = stringResource(R.string.settings_sftp_not_configured),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            }
-
-                            if (remoteConfigured) {
-                                Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                                    Text(
-                                        text = stringResource(R.string.settings_last_sftp_backup, formatRelativeBackupTime(sftpLastBackupAt)),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    // Host-key trust is an SFTP concept only -- FTPS validates
-                                    // certificates through the platform trust store instead, with
-                                    // no separate pin/confirm step to report status on here.
-                                    if (!isFtpProtocol && !isGitHubProtocol) {
-                                        Text(
-                                            text = stringResource(
-                                                if (sftpHostKeyFingerprint != null) {
-                                                    R.string.settings_sftp_server_trusted
-                                                } else {
-                                                    R.string.settings_sftp_server_not_yet_trusted
-                                                }
-                                            ),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = if (sftpHostKeyFingerprint != null) {
-                                                MaterialTheme.colorScheme.onSurfaceVariant
-                                            } else {
-                                                MaterialTheme.colorScheme.error
-                                            }
-                                        )
-                                    }
-                                }
-
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable {
-                                            showSftpRestoreDialog = true
-                                            isLoadingSftpBackups = true
-                                            viewModel.listRemoteRestorePoints { result ->
-                                                isLoadingSftpBackups = false
-                                                sftpBackupList = result.getOrDefault(emptyList())
-                                                result.exceptionOrNull()?.let { error ->
-                                                    scope.launch {
-                                                        snackbarHostState.showError(error.message ?: context.getString(R.string.export_failed))
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        .padding(vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.settings_restore_sftp_backup),
-                                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                                        color = MaterialTheme.colorScheme.error
-                                    )
-                                }
-
-                                if (!isGitHubProtocol) {
-                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable(enabled = !isClearingSyncLock) {
-                                                clearSyncLockDialogMessage = null
-                                                showClearSyncLockDialog = true
-                                            }
-                                            .padding(vertical = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.DeleteForever,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.error
-                                        )
-                                        Spacer(modifier = Modifier.width(16.dp))
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = stringResource(R.string.settings_clear_sync_lock),
-                                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                                                color = MaterialTheme.colorScheme.error
-                                            )
-                                            Text(
-                                                text = stringResource(R.string.settings_clear_sync_lock_summary),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                        if (isClearingSyncLock) {
-                                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                                        }
-                                    }
-                                }
-                            }
-                            }
-                        }
-                    }
-                }
-
-                if (sftpBackupEnabled) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                SettingsConnectedRow(index = 0, count = 4) {
+                    SettingsSubsectionHeader(text = stringResource(R.string.settings_import_export_group))
 
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { showFrequencyDialog = true }
-                            .padding(vertical = 4.dp),
+                            .clickable { onImportPlainTextRequested() }
+                            .padding(vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Icon(
+                            imageVector = Icons.Default.CloudDownload,
+                            contentDescription = stringResource(R.string.settings_import_csv_or_text),
+                            tint = MaterialTheme.colorScheme.tertiary
+                        )
+                        Spacer(modifier = Modifier.width(16.dp))
+                        Column {
                             Text(
-                                text = stringResource(R.string.settings_backup_frequency),
-                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium)
+                                text = stringResource(R.string.settings_import_csv),
+                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold)
                             )
                             Text(
-                                text = syncFrequencyLabel(backupIntervalMinutes),
+                                text = stringResource(R.string.settings_import_csv_summary),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+                    }
+                }
+                SettingsConnectedRow(index = 1, count = 4) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onImportMarkdownRequested() }
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Icon(
-                            imageVector = Icons.Default.ChevronRight,
+                            imageVector = Icons.Default.CloudDownload,
                             contentDescription = null,
+                            tint = MaterialTheme.colorScheme.tertiary
+                        )
+                        Spacer(modifier = Modifier.width(16.dp))
+                        Column {
+                            Text(
+                                text = stringResource(R.string.markdown_import_title),
+                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold)
+                            )
+                            Text(
+                                text = stringResource(R.string.markdown_import_summary),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+                SettingsConnectedRow(index = 2, count = 4) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onExportCsvRequested() }
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.CloudUpload,
+                            contentDescription = stringResource(R.string.settings_export_csv),
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.width(16.dp))
+                        Column {
+                            Text(
+                                text = stringResource(R.string.settings_export_csv),
+                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold)
+                            )
+                            Text(
+                                text = stringResource(R.string.settings_export_csv_summary),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+                SettingsConnectedRow(index = 3, count = 4) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onExportIcsRequested() }
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.CalendarMonth,
+                            contentDescription = stringResource(R.string.settings_export_to_calendar),
+                            tint = MaterialTheme.colorScheme.secondary
+                        )
+                        Spacer(modifier = Modifier.width(16.dp))
+                        Column {
+                            Text(
+                                text = stringResource(R.string.settings_export_calendar),
+                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold)
+                            )
+                            Text(
+                                text = stringResource(R.string.settings_export_calendar_summary),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        item(key = "data_management_1") {
+            // Task Lifecycle — where completed/deleted tasks go and how long they stay there.
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                SettingsConnectedRow(index = 0, count = 5) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.settings_task_lifecycle),
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                        )
+                        Text(
+                            text = stringResource(R.string.settings_task_lifecycle_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                SettingsConnectedRow(index = 1, count = 5) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onNavigateToTrash() }
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Delete,
+                            contentDescription = stringResource(R.string.trash_title),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                    }
-
-                    if (!isGitHubProtocol) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-                        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                            val remoteKeepCount = sftpKeepCount
-                            var keepCountPosition by remember(remoteKeepCount) { mutableFloatStateOf(remoteKeepCount.toFloat()) }
+                        Spacer(modifier = Modifier.width(16.dp))
+                        Column {
                             Text(
-                                text = stringResource(R.string.settings_backups_to_keep),
-                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium)
+                                text = stringResource(R.string.trash_title),
+                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold)
                             )
                             Text(
-                                text = stringResource(R.string.settings_remote_backups_to_keep_summary, keepCountPosition.toInt()),
+                                // Reflects the configured retention rather than claiming a fixed
+                                // 30 days, which stopped being true once this became a setting.
+                                text = if (trashRetentionDays <= 0) {
+                                    stringResource(R.string.settings_trash_kept_forever)
+                                } else {
+                                    pluralStringResource(
+                                        R.plurals.settings_trash_kept_days,
+                                        trashRetentionDays,
+                                        trashRetentionDays
+                                    )
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            Slider(
-                                value = keepCountPosition,
-                                onValueChange = { keepCountPosition = it },
-                                onValueChangeFinished = { viewModel.setRemoteBackupKeepCount(keepCountPosition.toInt()) },
-                                valueRange = 2f..15f,
-                                steps = 12 // 14 stops total (min + 12 + max), 1 apart
+                        }
+                    }
+                }
+                SettingsConnectedRow(index = 2, count = 5) {
+                    run {
+                        val trashRetentionOptions = listOf(1, 3, 7, 14, 30, 60, 90, 180, 0)
+                        val trashRetentionLabels = trashRetentionOptions.map { days ->
+                            if (days <= 0) {
+                                stringResource(R.string.settings_trash_forever)
+                            } else {
+                                pluralStringResource(R.plurals.settings_trash_days_value, days, days)
+                            }
+                        }
+                        StopSliderSetting(
+                            title = stringResource(R.string.settings_trash_retention),
+                            stopLabels = trashRetentionLabels,
+                            selectedIndex = trashRetentionOptions.indexOf(trashRetentionDays).coerceAtLeast(0),
+                            onSelect = { viewModel.setTrashRetentionDays(trashRetentionOptions[it]) }
+                        )
+                    }
+                }
+                SettingsConnectedRow(index = 3, count = 5) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onNavigateToArchive() }
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Archive,
+                            contentDescription = stringResource(R.string.archive_title),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.width(16.dp))
+                        Column {
+                            Text(
+                                text = stringResource(R.string.archive_title),
+                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold)
+                            )
+                            Text(
+                                text = stringResource(R.string.settings_archive_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                }
+                SettingsConnectedRow(index = 4, count = 5) {
+                    run {
+                        // Off by default — silently shelving a user's completed tasks without
+                        // them asking would look like data loss.
+                        val autoArchiveOptions = listOf(0, 1, 3, 7, 14, 30, 60, 90)
+                        val autoArchiveLabels = autoArchiveOptions.map { days ->
+                            if (days <= 0) {
+                                stringResource(R.string.settings_auto_archive_off)
+                            } else {
+                                pluralStringResource(R.plurals.settings_auto_archive_value, days, days)
+                            }
+                        }
+                        StopSliderSetting(
+                            title = stringResource(R.string.settings_auto_archive),
+                            stopLabels = autoArchiveLabels,
+                            selectedIndex = autoArchiveOptions.indexOf(autoArchiveDays).coerceAtLeast(0),
+                            onSelect = { viewModel.setAutoArchiveDays(autoArchiveOptions[it]) }
+                        )
+                    }
+                }
+            }
+        }
+        item(key = "data_management_2") {
+            // Danger Zone — irreversible. Kept as its own card so it isn't scanned past as just
+            // another row in the middle of routine import/export/lifecycle settings.
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                SettingsConnectedRow(index = 0, count = 1) {
+                    SettingsSubsectionHeader(text = stringResource(R.string.settings_danger_zone_group))
 
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable(enabled = !isBackingUp && !demoModeEnabled) {
-                                isBackingUp = true
-                                viewModel.backupAllNow { results ->
-                                    isBackingUp = false
-                                    val syncLockFailure = results.selfHostedSyncLockFailure()
-                                    val initialJoinFailure = results.initialSyncConfirmationRequired()
-                                    val emptyLocalFailure = results.emptyLocalDataConfirmationRequired()
-                                    if (syncLockFailure != null) {
-                                        clearSyncLockDialogMessage = syncLockClearPrompt(context, syncLockFailure)
-                                        showClearSyncLockDialog = true
-                                    } else if (initialJoinFailure != null) {
-                                        initialSyncMergeMessage = initialJoinFailure.message
-                                    } else if (emptyLocalFailure != null) {
-                                        emptyLocalSyncMessage = emptyLocalFailure.message
-                                    } else {
-                                        syncHelp = results.syncFailureHelp()
-                                        scope.launch {
-                                            reportBackupResults(results, snackbarHostState, context)
-                                        }
-                                    }
-                                }
-                            }
-                            .padding(vertical = 4.dp),
+                            .clickable(enabled = !isDeletingAll) { showDeleteAllDialog = true }
+                            .padding(vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        Icon(
+                            imageVector = Icons.Default.DeleteForever,
+                            contentDescription = stringResource(R.string.settings_delete_all_data),
+                            tint = MaterialTheme.colorScheme.error
+                        )
+                        Spacer(modifier = Modifier.width(16.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = stringResource(R.string.settings_sync_and_backup_now),
-                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium)
+                                text = stringResource(R.string.settings_delete_all_data),
+                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.error
+                            )
+                            Text(
+                                text = stringResource(R.string.settings_delete_all_data_summary),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        if (isBackingUp) {
+                        if (isDeletingAll) {
                             CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                         }
                     }
@@ -3000,14 +2561,396 @@ fun SettingsScreen(
         }
         }
         if (settingsDestination == SettingsDestination.BACKUP_SYNC) {
-        item {
+        if (demoModeEnabled) {
+            item(key = "backup_sync_0") {
+                Text(
+                    text = stringResource(R.string.demo_mode_sync_disabled),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(vertical = 8.dp)
+                )
+            }
+        }
+        item(key = "backup_sync_1") {
+            // 4. Remote Backup Section: off-device destinations live together so the user can
+            // reason about "where else is my data copied?" without jumping between cards.
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                SettingsConnectedRow(index = 0, count = 2) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.CloudSync,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.width(16.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.settings_cloud_backup),
+                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold)
+                            )
+                            Text(
+                                text = stringResource(R.string.settings_cloud_backup_summary),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+                SettingsConnectedRow(index = 1, count = 2) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    modifier = Modifier.weight(1f),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Dns,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                    Spacer(modifier = Modifier.width(16.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = stringResource(R.string.settings_sftp_backup),
+                                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium)
+                                        )
+                                        Text(
+                                            text = if (!remoteConfigured) {
+                                                stringResource(R.string.settings_sftp_backup_summary)
+                                            } else if (isGitHubProtocol) {
+                                                "GitHub: $githubOwner/$githubRepo${githubBranch.takeIf { it.isNotBlank() }?.let { " @ $it" } ?: ""}"
+                                            } else {
+                                                val protocolLabel = when {
+                                                    isFtpProtocol && ftpUseTls -> "FTPS"
+                                                    isFtpProtocol -> "FTP"
+                                                    else -> "SFTP"
+                                                }
+                                                "$sftpUsername@$sftpHost:$sftpPort ($protocolLabel)"
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                Switch(
+                                    checked = sftpBackupEnabled,
+                                    onCheckedChange = { viewModel.setSftpBackupEnabled(it) }
+                                )
+                            }
+
+                            run {
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { onNavigateToRemoteSync() }
+                                        .padding(vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = stringResource(R.string.settings_sftp_configure_server),
+                                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium)
+                                        )
+                                        Text(
+                                            text = if (!remoteConfigured) {
+                                                stringResource(R.string.settings_sftp_not_configured)
+                                            } else if (isGitHubProtocol) {
+                                                "GitHub: $githubOwner/$githubRepo${githubBranch.takeIf { it.isNotBlank() }?.let { " @ $it" } ?: ""}"
+                                            } else {
+                                                val protocolLabel = when {
+                                                    isFtpProtocol && ftpUseTls -> "FTPS"
+                                                    isFtpProtocol -> "FTP"
+                                                    else -> "SFTP"
+                                                }
+                                                "$sftpUsername@$sftpHost:$sftpPort ($protocolLabel)"
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = Icons.Default.ChevronRight,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+
+                                // Compare/restore/clear-lock are gated on the toggle, not just on being
+                                // configured -- when it's off, cloud sync is meant to be fully paused,
+                                // not just "no longer automatic." Configure server above stays reachable
+                                // either way so turning it on doesn't require re-entering credentials.
+                                if (sftpBackupEnabled) {
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable(
+                                            enabled = remoteConfigured && !isLoadingBackupDiff
+                                        ) {
+                                            showBackupDiffDialog = true
+                                            isLoadingBackupDiff = true
+                                            backupDiffResult = null
+                                            backupDiffError = null
+                                            viewModel.compareWithLastSelfHostedBackup { result ->
+                                                isLoadingBackupDiff = false
+                                                result.fold(
+                                                    onSuccess = { backupDiffResult = it },
+                                                    onFailure = {
+                                                        backupDiffError = it.message ?: "Couldn't compare with backup"
+                                                    }
+                                                )
+                                            }
+                                        }
+                                        .padding(vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.CompareArrows,
+                                        contentDescription = stringResource(R.string.settings_compare_with_backup_2),
+                                        tint = if (remoteConfigured) {
+                                            MaterialTheme.colorScheme.tertiary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                                        }
+                                    )
+                                    Spacer(modifier = Modifier.width(16.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = stringResource(R.string.settings_compare_with_backup),
+                                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
+                                            color = if (remoteConfigured) {
+                                                MaterialTheme.colorScheme.onSurface
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+                                            }
+                                        )
+                                        if (!remoteConfigured) {
+                                            Text(
+                                                text = stringResource(R.string.settings_sftp_not_configured),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+
+                                if (remoteConfigured) {
+                                    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                                        Text(
+                                            text = stringResource(R.string.settings_last_sftp_backup, formatRelativeBackupTime(sftpLastBackupAt)),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        // Host-key trust is an SFTP concept only -- FTPS validates
+                                        // certificates through the platform trust store instead, with
+                                        // no separate pin/confirm step to report status on here.
+                                        if (!isFtpProtocol && !isGitHubProtocol) {
+                                            Text(
+                                                text = stringResource(
+                                                    if (sftpHostKeyFingerprint != null) {
+                                                        R.string.settings_sftp_server_trusted
+                                                    } else {
+                                                        R.string.settings_sftp_server_not_yet_trusted
+                                                    }
+                                                ),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = if (sftpHostKeyFingerprint != null) {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                } else {
+                                                    MaterialTheme.colorScheme.error
+                                                }
+                                            )
+                                        }
+                                    }
+
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                showSftpRestoreDialog = true
+                                                isLoadingSftpBackups = true
+                                                viewModel.listRemoteRestorePoints { result ->
+                                                    isLoadingSftpBackups = false
+                                                    sftpBackupList = result.getOrDefault(emptyList())
+                                                    result.exceptionOrNull()?.let { error ->
+                                                        scope.launch {
+                                                            snackbarHostState.showError(error.message ?: context.getString(R.string.export_failed))
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            .padding(vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.settings_restore_sftp_backup),
+                                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                                            color = MaterialTheme.colorScheme.error
+                                        )
+                                    }
+
+                                    if (!isGitHubProtocol) {
+                                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable(enabled = !isClearingSyncLock) {
+                                                    clearSyncLockDialogMessage = null
+                                                    showClearSyncLockDialog = true
+                                                }
+                                                .padding(vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.DeleteForever,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.error
+                                            )
+                                            Spacer(modifier = Modifier.width(16.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = stringResource(R.string.settings_clear_sync_lock),
+                                                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                                                    color = MaterialTheme.colorScheme.error
+                                                )
+                                                Text(
+                                                    text = stringResource(R.string.settings_clear_sync_lock_summary),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                            if (isClearingSyncLock) {
+                                                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                                            }
+                                        }
+                                    }
+                                }
+                                }
+                            }
+                        }
+                    }
+
+                    if (sftpBackupEnabled) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { showFrequencyDialog = true }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.settings_backup_frequency),
+                                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium)
+                                )
+                                Text(
+                                    text = syncFrequencyLabel(backupIntervalMinutes),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Default.ChevronRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        if (!isGitHubProtocol) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+
+                            Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                                val remoteKeepCount = sftpKeepCount
+                                var keepCountPosition by remember(remoteKeepCount) { mutableFloatStateOf(remoteKeepCount.toFloat()) }
+                                Text(
+                                    text = stringResource(R.string.settings_backups_to_keep),
+                                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium)
+                                )
+                                Text(
+                                    text = stringResource(R.string.settings_remote_backups_to_keep_summary, keepCountPosition.toInt()),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Slider(
+                                    value = keepCountPosition,
+                                    onValueChange = { keepCountPosition = it },
+                                    onValueChangeFinished = { viewModel.setRemoteBackupKeepCount(keepCountPosition.toInt()) },
+                                    valueRange = 2f..15f,
+                                    steps = 12 // 14 stops total (min + 12 + max), 1 apart
+                                )
+                            }
+                        }
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(enabled = !isBackingUp && !demoModeEnabled) {
+                                    isBackingUp = true
+                                    viewModel.backupAllNow { results ->
+                                        isBackingUp = false
+                                        val syncLockFailure = results.selfHostedSyncLockFailure()
+                                        val initialJoinFailure = results.initialSyncConfirmationRequired()
+                                        val emptyLocalFailure = results.emptyLocalDataConfirmationRequired()
+                                        if (syncLockFailure != null) {
+                                            clearSyncLockDialogMessage = syncLockClearPrompt(context, syncLockFailure)
+                                            showClearSyncLockDialog = true
+                                        } else if (initialJoinFailure != null) {
+                                            initialSyncMergeMessage = initialJoinFailure.message
+                                        } else if (emptyLocalFailure != null) {
+                                            emptyLocalSyncMessage = emptyLocalFailure.message
+                                        } else {
+                                            syncHelp = results.syncFailureHelp()
+                                            scope.launch {
+                                                reportBackupResults(results, snackbarHostState, context)
+                                            }
+                                        }
+                                    }
+                                }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.settings_sync_and_backup_now),
+                                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium)
+                                )
+                            }
+                            if (isBackingUp) {
+                                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        }
+        if (settingsDestination == SettingsDestination.BACKUP_SYNC) {
+        item(key = "backup_sync_2") {
             // Local Backup Section — encrypted, on-device, no account needed.
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                SettingsConnectedRow(index = 0, count = 1) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -3070,68 +3013,69 @@ fun SettingsScreen(
                 }
             }
         }
-        item {
+        item(key = "backup_sync_3") {
             // Manual, one-off backup/restore to a file the user picks — distinct from the
             // automatic Local Backup card above and the Remote Backup card further up.
-            SettingsSectionCard {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(enabled = !demoModeEnabled) { onExportRequested() }
-                        .padding(vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.CloudUpload,
-                        contentDescription = stringResource(R.string.settings_export_data),
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Spacer(modifier = Modifier.width(16.dp))
-                    Column {
-                        Text(
-                            text = stringResource(R.string.settings_backup_to_file),
-                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold)
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                SettingsConnectedRow(index = 0, count = 2) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = !demoModeEnabled) { onExportRequested() }
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.CloudUpload,
+                            contentDescription = stringResource(R.string.settings_export_data),
+                            tint = MaterialTheme.colorScheme.primary
                         )
-                        Text(
-                            text = stringResource(R.string.settings_backup_to_file_summary),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Spacer(modifier = Modifier.width(16.dp))
+                        Column {
+                            Text(
+                                text = stringResource(R.string.settings_backup_to_file),
+                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold)
+                            )
+                            Text(
+                                text = stringResource(R.string.settings_backup_to_file_summary),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(enabled = !demoModeEnabled) { onImportRequested() }
-                        .padding(vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.CloudDownload,
-                        contentDescription = stringResource(R.string.settings_import_data),
-                        tint = MaterialTheme.colorScheme.tertiary
-                    )
-                    Spacer(modifier = Modifier.width(16.dp))
-                    Column {
-                        Text(
-                            text = stringResource(R.string.settings_restore_from_file),
-                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold)
+                SettingsConnectedRow(index = 1, count = 2) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = !demoModeEnabled) { onImportRequested() }
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.CloudDownload,
+                            contentDescription = stringResource(R.string.settings_import_data),
+                            tint = MaterialTheme.colorScheme.tertiary
                         )
-                        Text(
-                            text = stringResource(R.string.settings_restore_from_file_summary),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Spacer(modifier = Modifier.width(16.dp))
+                        Column {
+                            Text(
+                                text = stringResource(R.string.settings_restore_from_file),
+                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold)
+                            )
+                            Text(
+                                text = stringResource(R.string.settings_restore_from_file_summary),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }
         }
         }
         if (settingsDestination == SettingsDestination.HELP_ABOUT) {
-        item {
+        item(key = "help_about_0") {
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                 shape = RoundedCornerShape(16.dp),
@@ -3171,7 +3115,7 @@ fun SettingsScreen(
         }
         }
         if (settingsDestination == SettingsDestination.HELP_ABOUT) {
-        item {
+        item(key = "help_about_1") {
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                 shape = RoundedCornerShape(16.dp),
@@ -3211,38 +3155,40 @@ fun SettingsScreen(
         }
         }
         if (settingsDestination == SettingsDestination.HELP_ABOUT) {
-        item {
-            SettingsSectionCard {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onNavigateToWelcome() }
-                        .padding(vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.TaskAlt,
-                        contentDescription = stringResource(R.string.settings_show_welcome_tour),
-                        tint = MaterialTheme.colorScheme.secondary
-                    )
-                    Spacer(modifier = Modifier.width(16.dp))
-                    Column {
-                        Text(
-                            text = stringResource(R.string.settings_show_welcome_tour),
-                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold)
+        item(key = "help_about_2") {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                SettingsConnectedRow(index = 0, count = 1) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onNavigateToWelcome() }
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.TaskAlt,
+                            contentDescription = stringResource(R.string.settings_show_welcome_tour),
+                            tint = MaterialTheme.colorScheme.secondary
                         )
-                        Text(
-                            text = stringResource(R.string.settings_show_welcome_tour_summary),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Spacer(modifier = Modifier.width(16.dp))
+                        Column {
+                            Text(
+                                text = stringResource(R.string.settings_show_welcome_tour),
+                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold)
+                            )
+                            Text(
+                                text = stringResource(R.string.settings_show_welcome_tour_summary),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }
         }
         }
         if (settingsDestination == SettingsDestination.HELP_ABOUT) {
-        item {
+        item(key = "help_about_3") {
             AboutYataCard(
                 demoModeEnabled = demoModeEnabled,
                 demoModeFeedback = demoModeFeedback,
@@ -3257,12 +3203,12 @@ fun SettingsScreen(
                 modifier = Modifier.fillMaxWidth()
             )
         }
-        item {
+        item(key = "help_about_4") {
             AboutEntrance(delayMillis = 0) {
                 AppLinksAndShareCard(onNavigateToShareApp = onNavigateToShareApp, modifier = Modifier.fillMaxWidth())
             }
         }
-        item {
+        item(key = "help_about_5") {
             AboutEntrance(delayMillis = 60) {
                 OtherAppsCard(modifier = Modifier.fillMaxWidth())
             }
@@ -3272,8 +3218,8 @@ fun SettingsScreen(
 
     if (showProfileDialog) {
         val saveProfile = {
-            viewModel.setUserName(profileDraftName.trim())
-            viewModel.setUserEmail(profileDraftEmail.trim())
+            if (profileDraftName.trim() != userName) viewModel.setUserName(profileDraftName.trim())
+            if (profileDraftEmail.trim() != userEmail) viewModel.setUserEmail(profileDraftEmail.trim())
             showProfileDialog = false
         }
         AlertDialog(
@@ -4581,11 +4527,14 @@ private fun FeatureToggleRow(
     enabled: Boolean = true
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(3.dp))
+            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange)
+            .padding(vertical = 8.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(modifier = Modifier.weight(1f)) {
+        Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium)
@@ -4596,7 +4545,7 @@ private fun FeatureToggleRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
+        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
     }
 }
 
@@ -4647,14 +4596,14 @@ private fun SettingsDestinationCard(
     title: String,
     summary: String,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    shape: Shape = RoundedCornerShape(20.dp)
 ) {
     Surface(
+        onClick = onClick,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = RoundedCornerShape(16.dp),
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
+        shape = shape,
+        modifier = modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier.padding(16.dp),
@@ -4706,7 +4655,7 @@ private fun SettingsSectionHeader(text: String, icon: ImageVector? = null) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 4.dp, bottom = 10.dp),
+            .padding(top = 4.dp, bottom = 12.dp, start = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -4743,73 +4692,45 @@ private fun CompactScaleSliderSetting(
     title: String,
     description: String,
     value: Float,
-    onValueChange: (Float) -> Unit,
-    onValueChangeFinished: () -> Unit,
+    onSave: (Float) -> Unit,
     valueRange: ClosedFloatingPointRange<Float>,
     steps: Int,
-    presets: List<Pair<String, Float>>,
-    onPresetSelected: (Float) -> Unit
+    presets: List<Pair<String, Float>>
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.Top,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold)
-                )
-                Text(
-                    text = description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+    var editorOpen by rememberSaveable { mutableStateOf(false) }
+    var draft by rememberSaveable { mutableFloatStateOf(value) }
+    SettingsRow(label = title, value = "${(value * 100).roundToInt()}%", onClick = {
+        draft = value
+        editorOpen = true
+    })
+    if (editorOpen) {
+        AlertDialog(
+            onDismissRequest = { editorOpen = false },
+            title = { Text(title) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(description)
+                    Text("${(draft * 100).roundToInt()}%", style = MaterialTheme.typography.titleLarge)
+                    Slider(value = draft, onValueChange = { draft = it }, valueRange = valueRange, steps = steps)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        presets.forEach { (label, presetValue) ->
+                            FilterChip(selected = kotlin.math.abs(draft - presetValue) < 0.01f,
+                                onClick = { draft = presetValue }, label = { Text(label) })
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val adjusted = snapSettingsSliderValue(draft, valueRange, steps)
+                    if (kotlin.math.abs(adjusted - value) > 0.0001f) onSave(adjusted)
+                    editorOpen = false
+                }) { Text(stringResource(R.string.action_save)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { editorOpen = false }) { Text(stringResource(R.string.action_cancel)) }
             }
-            Surface(
-                shape = RoundedCornerShape(percent = 50),
-                color = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-            ) {
-                Text(
-                    text = "${(value * 100).toInt()}%",
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                )
-            }
-        }
-
-        Slider(
-            value = value,
-            onValueChange = onValueChange,
-            onValueChangeFinished = onValueChangeFinished,
-            valueRange = valueRange,
-            steps = steps,
-            modifier = Modifier.fillMaxWidth()
         )
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            presets.forEach { (label, presetValue) ->
-                FilterChip(
-                    selected = value in (presetValue - 0.01f)..(presetValue + 0.01f),
-                    onClick = { onPresetSelected(presetValue) },
-                    label = {
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
-                        )
-                    },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
     }
 }
 
@@ -4821,6 +4742,29 @@ private fun SettingsSubsectionHeader(text: String) {
         color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.padding(top = 2.dp)
     )
+}
+
+private fun settingsRowShape(index: Int, count: Int): RoundedCornerShape = RoundedCornerShape(
+    topStart = if (index == 0) 20.dp else 3.dp,
+    topEnd = if (index == 0) 20.dp else 3.dp,
+    bottomStart = if (index == count - 1) 20.dp else 3.dp,
+    bottomEnd = if (index == count - 1) 20.dp else 3.dp
+)
+
+@Composable
+private fun SettingsConnectedRow(index: Int, count: Int, content: @Composable ColumnScope.() -> Unit) {
+    val shape = settingsRowShape(index, count)
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = shape,
+        modifier = Modifier.fillMaxWidth().clip(shape)
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            content = content
+        )
+    }
 }
 
 /** The rounded card every settings group sits in. Was copy-pasted per section. */
@@ -4848,11 +4792,14 @@ private fun SettingsToggleRow(
     onCheckedChange: (Boolean) -> Unit
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(3.dp))
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
+            .padding(vertical = 8.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(modifier = Modifier.weight(1f)) {
+        Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium)
@@ -4863,7 +4810,7 @@ private fun SettingsToggleRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Switch(checked = checked, onCheckedChange = null)
     }
 }
 
@@ -4876,12 +4823,13 @@ fun SettingsRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(RoundedCornerShape(3.dp))
             .clickable { onClick() }
             .padding(vertical = 8.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column {
+        Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
@@ -4908,9 +4856,8 @@ private fun SettingsPickerSurface(
     onClick: () -> Unit
 ) {
     Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onClick() },
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
         shape = YataCompactFieldShape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         border = BorderStroke(
@@ -5124,19 +5071,7 @@ private fun backgroundTintLabels(): List<String> = listOf(
     stringResource(R.string.settings_tint_max)
 )
 
-/** Above this many stops, only the first and last are labelled under the slider. */
-private const val MAX_INLINE_STOP_LABELS = 5
-
-/**
- * A slider that snaps to a fixed set of named stops, with the current stop's name shown beside the
- * title and the stops labelled underneath — all of them when there are few enough to fit, the two
- * ends only when there are not.
- *
- * Unlike the UI-size and text-size sliders above, this commits on every change rather than on
- * `onValueChangeFinished`: those two rescale the entire UI (including this screen) on each frame,
- * so they defer the write until the finger lifts. These only recolour, which is exactly the
- * feedback someone dragging a colour slider is looking for.
- */
+/** Named color stops use a local draft; changing the slider never recolors the whole app. */
 @Composable
 private fun StopSliderSetting(
     title: String,
@@ -5145,61 +5080,36 @@ private fun StopSliderSetting(
     selectedIndex: Int,
     onSelect: (Int) -> Unit
 ) {
-    val lastStop = (stopLabels.size - 1).coerceAtLeast(1)
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                modifier = Modifier.weight(1f)
-            )
-            Text(
-                text = stopLabels.getOrElse(selectedIndex) { "" },
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.primary
-            )
-        }
-        if (description.isNotBlank()) {
-            Text(
-                text = description,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        Slider(
-            value = selectedIndex.toFloat(),
-            onValueChange = { onSelect(it.roundToInt().coerceIn(0, lastStop)) },
-            valueRange = 0f..lastStop.toFloat(),
-            steps = (stopLabels.size - 2).coerceAtLeast(0)
-        )
-        // Past a handful of stops the labels stop fitting across a phone and start colliding, so
-        // only the two ends are drawn. Nothing is lost: the current stop is named beside the
-        // title, which is the only one whose name is actually being read.
-        val labelledStops = if (stopLabels.size <= MAX_INLINE_STOP_LABELS) {
-            stopLabels.indices.toList()
-        } else {
-            listOf(0, stopLabels.lastIndex)
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            labelledStops.forEach { index ->
-                Text(
-                    text = stopLabels[index],
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (index == selectedIndex) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    }
-                )
+    var editorOpen by rememberSaveable { mutableStateOf(false) }
+    var draftIndex by rememberSaveable { mutableIntStateOf(selectedIndex) }
+    val lastStop = stopLabels.lastIndex.coerceAtLeast(1)
+    SettingsRow(title, stopLabels.getOrElse(selectedIndex) { "" }, onClick = {
+        draftIndex = selectedIndex
+        editorOpen = true
+    })
+    if (editorOpen) {
+        AlertDialog(
+            onDismissRequest = { editorOpen = false },
+            title = { Text(title) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (description.isNotBlank()) Text(description)
+                    Text(stopLabels.getOrElse(draftIndex) { "" }, style = MaterialTheme.typography.titleMedium)
+                    Slider(value = draftIndex.toFloat(),
+                        onValueChange = { draftIndex = it.roundToInt().coerceIn(0, lastStop) },
+                        valueRange = 0f..lastStop.toFloat(), steps = (stopLabels.size - 2).coerceAtLeast(0))
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (draftIndex != selectedIndex) onSelect(draftIndex)
+                    editorOpen = false
+                }) { Text(stringResource(R.string.action_save)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { editorOpen = false }) { Text(stringResource(R.string.action_cancel)) }
             }
-        }
+        )
     }
 }
 

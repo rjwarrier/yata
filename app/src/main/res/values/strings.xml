@@ -1908,4 +1908,30 @@
     <string name="task_date_received_none">No received date</string>
     <string name="smart_add_received">Received %1$s</string>
     <string name="project_received_date_summary">Show Date Received when adding or editing tasks in this project</string>
+
+    <string name="settings_purpose_tasks">Tasks &amp; planning</string>
+    <string name="settings_purpose_personalization">Personalization</string>
+    <string name="settings_purpose_data">Data &amp; privacy</string>
+    <string name="settings_purpose_help">Help &amp; app</string>
+    <string name="settings_section_language_region">Language &amp; region</string>
+    <string name="settings_search_language_region_summary">App and voice language, dates, time and calendar</string>
+    <string name="settings_section_integrations">Integrations</string>
+    <string name="settings_search_integrations_summary">Tasker automation and device calendar access</string>
+    <string name="settings_group_dates">Dates &amp; calendar</string>
+    <string name="settings_group_voice">Voice input</string>
+    <string name="settings_group_motion">Motion</string>
+    <string name="settings_group_quick_add">Quick-add date words</string>
+    <string name="settings_group_style">Style &amp; colors</string>
+    <string name="settings_group_display">Text &amp; display</string>
+    <string name="settings_group_task_behavior">Task behavior</string>
+    <string name="settings_group_navigation">Navigation</string>
+    <string name="settings_group_tabs">Visible tabs</string>
+    <string name="settings_group_manage">Manage tasks</string>
+    <string name="settings_size_small">Small</string>
+    <string name="settings_size_normal">Normal</string>
+    <string name="settings_size_large">Large</string>
+    <string name="settings_section_task_experience">Tasks &amp; quick add</string>
+    <string name="settings_search_task_experience_summary">Task behavior, defaults and quick-add date words</string>
+    <string name="settings_search_feedback_only_summary">Completion sound and haptic feedback</string>
+    <string name="settings_section_feedback">Sound &amp; feedback</string>
 </resources>
