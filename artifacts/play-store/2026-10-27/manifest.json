@@ -1,0 +1,73 @@
+{
+  "app": "YATA",
+  "version": "0.96.2",
+  "versionCode": 31,
+  "captureDate": "2026-10-27",
+  "timezone": "Asia/Calcutta",
+  "demoData": true,
+  "screenshots": [
+    {
+      "file": "01-today.png",
+      "screen": "Today",
+      "width": 1080,
+      "height": 1920,
+      "mode": "RGB",
+      "bytes": 185660,
+      "sha256": "57873eea0e157bceb27f83411a84886c46f927ad305decbfaaccade67c0cff6a"
+    },
+    {
+      "file": "02-project-groups.png",
+      "screen": "Project groups",
+      "width": 1080,
+      "height": 1920,
+      "mode": "RGB",
+      "bytes": 111947,
+      "sha256": "cf1916fe1225f7ec9cbb63e27e7225ffbf81a48cac80068d8c0c11858797c269"
+    },
+    {
+      "file": "03-people.png",
+      "screen": "People",
+      "width": 1080,
+      "height": 1920,
+      "mode": "RGB",
+      "bytes": 104177,
+      "sha256": "cc3b1a48a9929bc7c031d4a1c970280f3d7db4dcea8f624ca3b8c48e4378aaaa"
+    },
+    {
+      "file": "04-tags.png",
+      "screen": "Tags",
+      "width": 1080,
+      "height": 1920,
+      "mode": "RGB",
+      "bytes": 99211,
+      "sha256": "600ffa1fb58d863edf9f348f229517c04a41ccbb8ff4940524ba47d900e86224"
+    },
+    {
+      "file": "05-upcoming.png",
+      "screen": "Calendar planning",
+      "width": 1080,
+      "height": 1920,
+      "mode": "RGB",
+      "bytes": 141369,
+      "sha256": "81627d70e0193e2de7bb040911c1312e56df5a39b94c202bb52f992c025ec39a"
+    },
+    {
+      "file": "06-task-details.png",
+      "screen": "Task details & subtasks",
+      "width": 1080,
+      "height": 1920,
+      "mode": "RGB",
+      "bytes": 96672,
+      "sha256": "c152b8640ca4eeb8a84fcf18dfafcf9a64354ca8fc8f69dc4132581416c9070c"
+    },
+    {
+      "file": "07-analytics.png",
+      "screen": "Analytics",
+      "width": 1080,
+      "height": 1920,
+      "mode": "RGB",
+      "bytes": 102117,
+      "sha256": "2114bdbc12d3faabf2039f8fe2e7db160b20ed72d95ade7e90bd8de7a3a5c946"
+    }
+  ]
+}

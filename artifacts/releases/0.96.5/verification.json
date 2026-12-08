@@ -1,0 +1,27 @@
+{
+  "applicationId": "com.mj.yata",
+  "versionName": "0.96.5",
+  "versionCode": 33,
+  "targetSdk": 36,
+  "minSdk": 26,
+  "certificateSha256": "532cf407d5f0d121588a5cf16e6112c8f1bb3b7ed9cff139806a7b63c64396c7",
+  "signatureVerified": true,
+  "bundleValidated": true,
+  "debuggable": false,
+  "obfuscationMappingIncluded": true,
+  "bytes": 16559579,
+  "sha256": "cd1fb87101ebfb3dd0852c008d03a61c03a87374fc2a2744a29af8f863d95a24",
+  "apkSignatureVerified": true,
+  "apkAlignmentVerified": true,
+  "files": {
+    "yata-0.96.5-33.aab": {
+      "bytes": 16559579,
+      "sha256": "cd1fb87101ebfb3dd0852c008d03a61c03a87374fc2a2744a29af8f863d95a24"
+    },
+    "yata-0.96.5-33.apk": {
+      "bytes": 10817668,
+      "sha256": "c770ab1291efb2b28c162d7c46e6804a775b3dfa3a9ce494bf1ef0e7536f2839"
+    }
+  },
+  "sourceCommit": "385fdfd905f8ec5b0a54c830a82287fb4f1bbddc"
+}

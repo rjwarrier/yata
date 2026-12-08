@@ -1,0 +1,34 @@
+{
+  "versionName": "0.96.3",
+  "versionCode": 32,
+  "targetSdk": 36,
+  "minSdk": 26,
+  "certificateSha256": "532cf407d5f0d121588a5cf16e6112c8f1bb3b7ed9cff139806a7b63c64396c7",
+  "signatureVerified": true,
+  "bundleValidated": true,
+  "apkAlignmentVerified": true,
+  "files": {
+    "yata-0.96.3-32.apk": {
+      "bytes": 10351424,
+      "sha256": "758f8195135023a9c4586cd31c541d7c6fffd67237fb512ffb58c69f00b26786"
+    },
+    "yata-0.96.3-32.aab": {
+      "bytes": 16178859,
+      "sha256": "43e0b857515f0427777a05444681e168490ca6c5ad6f0992b01d8d70d1f813c8"
+    }
+  },
+  "unitTests": {
+    "tests": 755,
+    "failures": 0,
+    "errors": 0
+  },
+  "releaseGate": "passed",
+  "existingLintErrorCategories": {
+    "ResourceType": 1,
+    "LocalContextGetResourceValueCall": 81,
+    "SuspiciousModifierThen": 1,
+    "UnusedBoxWithConstraintsScope": 1,
+    "MissingQuantity": 138,
+    "ImpliedQuantity": 32
+  }
+}
