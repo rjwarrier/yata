@@ -187,6 +187,7 @@ class MainViewModel @Inject constructor(
     }
 
 data class SettingsUiState(
+    val isLoaded: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val appFont: AppFont = AppFont.INTER,
     val userName: String = "",
@@ -875,6 +876,7 @@ data class WeekendRescheduleWarning(
         todayRemainingCount
     ) { core, backup, sftp, ports, count ->
         SettingsUiState(
+            isLoaded = true,
             themeMode = core.profile.themeMode,
             appFont = core.profile.appFont,
             userName = core.profile.userName,
@@ -1234,15 +1236,15 @@ data class WeekendRescheduleWarning(
     }
 
     fun setDailyAgendaEnabled(enabled: Boolean) {
-        safeLaunch { userPreferences.setDailyAgendaEnabled(enabled) }
+        safeLaunch { reminderSettingsOperations.setDailyAgendaEnabled(enabled) }
     }
 
     fun setDailyAgendaTime(hour: Int, minute: Int) {
-        safeLaunch { userPreferences.setDailyAgendaTime(hour, minute) }
+        safeLaunch { reminderSettingsOperations.setDailyAgendaTime(hour, minute) }
     }
 
     fun setOverdueNudgesEnabled(enabled: Boolean) {
-        safeLaunch { userPreferences.setOverdueNudgesEnabled(enabled) }
+        safeLaunch { reminderSettingsOperations.setOverdueNudgesEnabled(enabled) }
     }
 
     fun setQuietHoursEnabled(enabled: Boolean) {
@@ -1311,8 +1313,11 @@ data class WeekendRescheduleWarning(
         safeLaunch { userPreferences.setTrashRetentionDays(days) }
     }
 
-    fun resetAppSettings() {
-        safeLaunch { userPreferences.resetAppSettings() }
+    fun resetAppSettings(onSuccess: () -> Unit = {}) {
+        safeLaunch {
+            reminderSettingsOperations.resetAppSettings()
+            onSuccess()
+        }
     }
 
     val customThemeSeedColor: StateFlow<Int?> = userPreferences.customThemeSeedColorFlow
@@ -2778,12 +2783,7 @@ data class WeekendRescheduleWarning(
     fun applyThemePreset(encodedPreset: String) {
         val preset = SavedThemePreset.decode(encodedPreset) ?: return
         safeLaunch {
-            userPreferences.setThemeMode(preset.themeMode)
-            userPreferences.setDynamicColorEnabled(preset.dynamicColorEnabled)
-            userPreferences.setCustomThemeSeedColor(preset.seedColorArgb)
-            userPreferences.setColorIntensity(preset.colorIntensity)
-            userPreferences.setBackgroundTint(preset.backgroundTint)
-            userPreferences.setAppFont(preset.appFont)
+            userPreferences.applyThemePreset(preset)
         }
     }
 
@@ -3166,8 +3166,10 @@ data class WeekendRescheduleWarning(
     }
 
     fun setBackupIntervalMinutes(minutes: Long) {
-        safeLaunch { userPreferences.setBackupIntervalMinutes(minutes) }
-        backupOperations.updateBackupInterval(minutes)
+        safeLaunch {
+            userPreferences.setBackupIntervalMinutes(minutes)
+            backupOperations.updateBackupInterval(minutes)
+        }
     }
 
     fun setFtpUseTls(useTls: Boolean) {
@@ -3234,16 +3236,22 @@ data class WeekendRescheduleWarning(
         repo: String,
         branch: String,
         apiBase: String = "https://api.github.com",
-        onSaved: () -> Unit = {}
+        onSaved: () -> Unit = {},
+        onError: (Throwable) -> Unit = {}
     ) {
         safeLaunch {
-            userPreferences.setGitHubConfiguration(
-                owner = owner,
-                repo = repo,
-                branch = branch,
-                apiBase = apiBase
-            )
-            onSaved()
+            try {
+                userPreferences.setGitHubConfiguration(
+                    owner = owner,
+                    repo = repo,
+                    branch = branch,
+                    apiBase = apiBase
+                )
+                onSaved()
+            } catch (error: Exception) {
+                onError(error)
+                throw error
+            }
         }
     }
 
@@ -3325,20 +3333,26 @@ data class WeekendRescheduleWarning(
         username: String,
         remoteDir: String,
         authMethod: String,
-        onSaved: () -> Unit = {}
+        onSaved: () -> Unit = {},
+        onError: (Throwable) -> Unit = {}
     ) {
         safeLaunch {
-            userPreferences.setRemoteBackupConfiguration(
-                protocol = protocol,
-                useTls = useTls,
-                strictTls = strictTls,
-                host = host,
-                port = port,
-                username = username,
-                remoteDir = remoteDir,
-                authMethod = authMethod
-            )
-            onSaved()
+            try {
+                userPreferences.setRemoteBackupConfiguration(
+                    protocol = protocol,
+                    useTls = useTls,
+                    strictTls = strictTls,
+                    host = host,
+                    port = port,
+                    username = username,
+                    remoteDir = remoteDir,
+                    authMethod = authMethod
+                )
+                onSaved()
+            } catch (error: Exception) {
+                onError(error)
+                throw error
+            }
         }
     }
 

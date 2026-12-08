@@ -57,6 +57,8 @@ import com.mj.yata.domain.model.RemoteBackupProtocol
 import com.mj.yata.domain.sync.RestorePoint
 import com.mj.yata.domain.sync.SyncCommitMessage
 import com.mj.yata.ui.screen.main.MainViewModel
+import com.mj.yata.ui.screen.settings.SettingsLoadingScreen
+import androidx.compose.runtime.saveable.rememberSaveable
 import com.mj.yata.ui.theme.YataDur
 import com.mj.yata.ui.theme.YataEase
 import com.mj.yata.ui.util.AdaptiveContentBox
@@ -89,8 +91,13 @@ fun RemoteSyncScreen(
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.settingsUiState.collectAsStateWithLifecycle()
+    if (!uiState.isLoaded) {
+        SettingsLoadingScreen(onNavigateBack)
+        return
+    }
     val demoModeEnabled by viewModel.demoModeEnabled.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val resources = androidx.compose.ui.platform.LocalResources.current
     val uriHandler = LocalUriHandler.current
     val scope = rememberCoroutineScope()
 
@@ -109,18 +116,18 @@ fun RemoteSyncScreen(
     val githubApiBase = uiState.githubApiBase
     val githubTokenExpiresAt = uiState.githubTokenExpiresAt
 
-    var draftProtocol by remember { mutableStateOf(remoteBackupProtocol) }
-    var draftHost by remember { mutableStateOf(sftpHost) }
-    var draftPort by remember { mutableStateOf(sftpPort.toString()) }
-    var draftUsername by remember { mutableStateOf(sftpUsername) }
-    var draftRemoteDir by remember { mutableStateOf(sftpRemoteDir) }
-    var draftAuthMethod by remember { mutableStateOf(sftpAuthMethod) }
+    var draftProtocol by rememberSaveable { mutableStateOf(remoteBackupProtocol) }
+    var draftHost by rememberSaveable { mutableStateOf(sftpHost) }
+    var draftPort by rememberSaveable { mutableStateOf(sftpPort.toString()) }
+    var draftUsername by rememberSaveable { mutableStateOf(sftpUsername) }
+    var draftRemoteDir by rememberSaveable { mutableStateOf(sftpRemoteDir) }
+    var draftAuthMethod by rememberSaveable { mutableStateOf(sftpAuthMethod) }
     var draftPrivateKey by remember { mutableStateOf("") }
-    var draftFtpUseTls by remember { mutableStateOf(ftpUseTls) }
-    var draftFtpStrictTls by remember { mutableStateOf(ftpStrictTls) }
-    var draftGitHubRepo by remember { mutableStateOf(listOf(githubOwner, githubRepo).filter { it.isNotBlank() }.joinToString("/")) }
-    var draftGitHubBranch by remember { mutableStateOf(githubBranch.ifBlank { "main" }) }
-    var draftGitHubApiBase by remember { mutableStateOf(githubApiBase) }
+    var draftFtpUseTls by rememberSaveable { mutableStateOf(ftpUseTls) }
+    var draftFtpStrictTls by rememberSaveable { mutableStateOf(ftpStrictTls) }
+    var draftGitHubRepo by rememberSaveable { mutableStateOf(listOf(githubOwner, githubRepo).filter { it.isNotBlank() }.joinToString("/")) }
+    var draftGitHubBranch by rememberSaveable { mutableStateOf(githubBranch.ifBlank { "main" }) }
+    var draftGitHubApiBase by rememberSaveable { mutableStateOf(githubApiBase) }
     val passwordAlreadySet = remember { viewModel.hasRemoteBackupPassword() }
     var githubTokenAlreadySet by remember { mutableStateOf(viewModel.hasGitHubToken()) }
     val keyPassphraseAlreadySet = remember { viewModel.hasSftpKeyPassphrase() }
@@ -148,14 +155,15 @@ fun RemoteSyncScreen(
     // sitting in the field (the placeholder is never the real passphrase).
     var backupPassphraseRevealed by remember { mutableStateOf(false) }
     var backupPassphraseMasked by remember { mutableStateOf(true) }
-    var showGitHubPatHelpDialog by remember { mutableStateOf(false) }
+    var showGitHubPatHelpDialog by rememberSaveable { mutableStateOf(false) }
     var gitHubConfigTransferMode by remember { mutableStateOf<GitHubConfigTransferMode?>(null) }
-    var showGitHubForceDownloadDialog by remember { mutableStateOf(false) }
+    var showGitHubForceDownloadDialog by rememberSaveable { mutableStateOf(false) }
     var pendingExportPassword by remember { mutableStateOf<String?>(null) }
-    var pendingImportUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingImportUri by rememberSaveable { mutableStateOf<Uri?>(null) }
     var isTransferringGitHubConfig by remember { mutableStateOf(false) }
     var isDownloadingGitHubSnapshot by remember { mutableStateOf(false) }
     var isTestingConnection by remember { mutableStateOf(false) }
+    var isSaving by remember { mutableStateOf(false) }
     // null = untested this session, true/false = last test's outcome. A successful SFTP test
     // with no fingerprint pinned yet, or a failed one where the failure is a host-key
     // mismatch, both surface a trust prompt via pendingTrustFingerprint instead of a plain
@@ -173,8 +181,8 @@ fun RemoteSyncScreen(
             connectionHelp = null
         }
     }
-    var pendingTrustFingerprint by remember { mutableStateOf<String?>(null) }
-    var isHostKeyMismatch by remember { mutableStateOf(false) }
+    var pendingTrustFingerprint by rememberSaveable { mutableStateOf<String?>(null) }
+    var isHostKeyMismatch by rememberSaveable { mutableStateOf(false) }
     val draftIsFtp = draftProtocol == RemoteBackupProtocol.FTP
     val draftIsGitHub = draftProtocol == RemoteBackupProtocol.GITHUB
 
@@ -203,7 +211,7 @@ fun RemoteSyncScreen(
                 onSuccess = { points -> syncActivity = points },
                 onFailure = { error ->
                     syncActivity = emptyList()
-                    syncActivityError = error.message ?: context.getString(R.string.export_failed)
+                    syncActivityError = error.message ?: resources.getString(R.string.export_failed)
                 }
             )
         }
@@ -226,7 +234,7 @@ fun RemoteSyncScreen(
         backupPassphraseAlreadySet || enteredBackupPassphrase().isNotBlank()
     fun showBackupPassphraseRequired() {
         testResultOk = false
-        testResultMessage = context.getString(R.string.remote_sync_backup_passphrase_required)
+        testResultMessage = resources.getString(R.string.remote_sync_backup_passphrase_required)
         isTestingConnection = false
         isDownloadingGitHubSnapshot = false
     }
@@ -258,16 +266,16 @@ fun RemoteSyncScreen(
                     if (exportResult.isSuccess) {
                         runCatching { writeTextToUri(context, uri, exportResult.getOrThrow()) }
                     } else {
-                        Result.failure(exportResult.exceptionOrNull() ?: IllegalStateException(context.getString(R.string.export_failed)))
+                        Result.failure(exportResult.exceptionOrNull() ?: IllegalStateException(resources.getString(R.string.export_failed)))
                     }
                 } finally {
                     isTransferringGitHubConfig = false
                 }
                 testResultOk = writeResult.isSuccess
                 testResultMessage = if (writeResult.isSuccess) {
-                    context.getString(R.string.remote_sync_github_config_exported)
+                    resources.getString(R.string.remote_sync_github_config_exported)
                 } else {
-                    writeResult.exceptionOrNull()?.message ?: context.getString(R.string.export_failed)
+                    writeResult.exceptionOrNull()?.message ?: resources.getString(R.string.export_failed)
                 }
             }
         }
@@ -307,7 +315,8 @@ fun RemoteSyncScreen(
                     repo = repoParts.second,
                     branch = draftGitHubBranch,
                     apiBase = draftGitHubApiBase,
-                    onSaved = onSaved
+                    onSaved = onSaved,
+                    onError = { isSaving = false; isTestingConnection = false }
                 )
             } else {
                 testResultOk = false
@@ -338,7 +347,8 @@ fun RemoteSyncScreen(
             username = draftUsername,
             remoteDir = draftRemoteDir,
             authMethod = draftAuthMethod,
-            onSaved = onSaved
+            onSaved = onSaved,
+            onError = { isSaving = false; isTestingConnection = false }
         )
     }
 
@@ -350,7 +360,7 @@ fun RemoteSyncScreen(
         }
         if (!githubTokenAlreadySet && enteredGitHubToken().isBlank()) {
             testResultOk = false
-            testResultMessage = context.getString(R.string.remote_sync_github_config_export_missing)
+            testResultMessage = resources.getString(R.string.remote_sync_github_config_export_missing)
             return
         }
         gitHubConfigTransferMode = GitHubConfigTransferMode.EXPORT
@@ -365,7 +375,7 @@ fun RemoteSyncScreen(
         }
         if (!githubTokenAlreadySet && enteredGitHubToken().isBlank()) {
             testResultOk = false
-            testResultMessage = context.getString(R.string.remote_sync_github_config_export_missing)
+            testResultMessage = resources.getString(R.string.remote_sync_github_config_export_missing)
             return
         }
         saveServerConfiguration {
@@ -383,7 +393,7 @@ fun RemoteSyncScreen(
         pendingImportUri = null
         if (uri == null) {
             testResultOk = false
-            testResultMessage = context.getString(R.string.remote_sync_github_config_import_missing_file)
+            testResultMessage = resources.getString(R.string.remote_sync_github_config_import_missing_file)
             return
         }
         scope.launch {
@@ -395,7 +405,7 @@ fun RemoteSyncScreen(
                 if (readResult.isSuccess) {
                     viewModel.importGitHubConfiguration(readResult.getOrThrow(), password)
                 } else {
-                    Result.failure(readResult.exceptionOrNull() ?: IllegalStateException(context.getString(R.string.export_failed)))
+                    Result.failure(readResult.exceptionOrNull() ?: IllegalStateException(resources.getString(R.string.export_failed)))
                 }
             } finally {
                 isTransferringGitHubConfig = false
@@ -411,24 +421,25 @@ fun RemoteSyncScreen(
                     backupPassphraseAlreadySet = summary.hasBackupPassphrase
                     draftBackupPassphrase = if (summary.hasBackupPassphrase) savedSecretPlaceholder else ""
                     testResultOk = true
-                    testResultMessage = context.getString(R.string.remote_sync_github_config_imported, summary.repoLabel)
+                    testResultMessage = resources.getString(R.string.remote_sync_github_config_imported, summary.repoLabel)
                 }
                 .onFailure { error ->
                     testResultOk = false
-                    testResultMessage = error.message ?: context.getString(R.string.export_failed)
+                    testResultMessage = error.message ?: resources.getString(R.string.export_failed)
                 }
         }
     }
 
     fun save() {
+        if (isSaving || isTestingConnection || isDownloadingGitHubSnapshot || isTransferringGitHubConfig) return
         if (!requireBackupPassphrase()) {
             return
         } else if (draftIsGitHub && parseGitHubRepoDraft() == null) {
             testResultOk = false
             testResultMessage = "Enter the repo as owner/name"
         } else {
-            saveServerConfiguration()
-            onNavigateBack()
+            isSaving = true
+            saveServerConfiguration { isSaving = false; onNavigateBack() }
         }
     }
 
@@ -464,7 +475,7 @@ fun RemoteSyncScreen(
                             )
                         )
                     )
-                    IconButton(onClick = ::save) {
+                    IconButton(onClick = ::save, enabled = !isSaving && !isTestingConnection && !isDownloadingGitHubSnapshot && !isTransferringGitHubConfig) {
                         Icon(Icons.Default.Check, contentDescription = stringResource(R.string.action_save))
                     }
                 }
@@ -895,7 +906,7 @@ fun RemoteSyncScreen(
                                 "GitHub connected"
                             } else {
                                 connectionHelp = result.exceptionOrNull()?.let { com.mj.yata.util.SyncFailureHelp.from(it) }
-                                result.exceptionOrNull()?.message ?: context.getString(R.string.export_failed)
+                                result.exceptionOrNull()?.message ?: resources.getString(R.string.export_failed)
                             }
                         }
                     } else {
@@ -905,10 +916,10 @@ fun RemoteSyncScreen(
                                     isTestingConnection = false
                                     testResultOk = result.isSuccess
                                     testResultMessage = if (result.isSuccess) {
-                                        context.getString(R.string.settings_sftp_connection_ok)
+                                        resources.getString(R.string.settings_sftp_connection_ok)
                                     } else {
                                         connectionHelp = result.exceptionOrNull()?.let { com.mj.yata.util.SyncFailureHelp.from(it) }
-                                        result.exceptionOrNull()?.message ?: context.getString(R.string.export_failed)
+                                        result.exceptionOrNull()?.message ?: resources.getString(R.string.export_failed)
                                     }
                                 }
                             } else {
@@ -923,7 +934,7 @@ fun RemoteSyncScreen(
                                         // Confirming below pins the key, then runs the real auth test.
                                         pendingTrustFingerprint = result.fingerprint
                                     } else if (result.success) {
-                                        testResultMessage = context.getString(R.string.settings_sftp_connection_ok)
+                                        testResultMessage = resources.getString(R.string.settings_sftp_connection_ok)
                                     } else {
                                         val mismatch = sftpHostKeyFingerprint != null &&
                                             result.fingerprint != null &&
@@ -933,7 +944,7 @@ fun RemoteSyncScreen(
                                             pendingTrustFingerprint = result.fingerprint
                                         } else {
                                             testResultMessage = result.error?.message
-                                                ?: context.getString(R.string.export_failed)
+                                                ?: resources.getString(R.string.export_failed)
                                         }
                                     }
                                 }
@@ -941,7 +952,7 @@ fun RemoteSyncScreen(
                         }
                     }
                 },
-                enabled = !demoModeEnabled && !isTestingConnection,
+                enabled = !demoModeEnabled && !isSaving && !isTestingConnection && !isDownloadingGitHubSnapshot && !isTransferringGitHubConfig,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 if (isTestingConnection) {
@@ -997,7 +1008,7 @@ fun RemoteSyncScreen(
                                     isTestingConnection = false
                                     testResultOk = result.success
                                     if (result.success) {
-                                        testResultMessage = context.getString(R.string.settings_sftp_connection_ok)
+                                        testResultMessage = resources.getString(R.string.settings_sftp_connection_ok)
                                     } else {
                                         val changedAgain = result.fingerprint != null &&
                                             result.fingerprint != fingerprint
@@ -1006,7 +1017,7 @@ fun RemoteSyncScreen(
                                             pendingTrustFingerprint = result.fingerprint
                                         } else {
                                             testResultMessage = result.error?.message
-                                                ?: context.getString(R.string.export_failed)
+                                                ?: resources.getString(R.string.export_failed)
                                         }
                                     }
                                 }
@@ -1170,14 +1181,14 @@ fun RemoteSyncScreen(
                                 testResultOk = result.isSuccess
                                 testResultMessage = result.fold(
                                     onSuccess = { restorePoint ->
-                                        context.getString(
+                                        resources.getString(
                                             R.string.remote_sync_github_force_download_success,
                                             restorePoint.label
                                         )
                                     },
                                     onFailure = { error ->
                                         connectionHelp = com.mj.yata.util.SyncFailureHelp.from(error)
-                                        error.message ?: context.getString(R.string.export_failed)
+                                        error.message ?: resources.getString(R.string.export_failed)
                                     }
                                 )
                             }

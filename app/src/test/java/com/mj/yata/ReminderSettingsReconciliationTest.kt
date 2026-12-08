@@ -74,11 +74,16 @@ class ReminderSettingsReconciliationTest {
             target.repository.upsertTask(task)
             val scheduler = com.mj.yata.notification.ReminderScheduler(context, target.preferences,
                 com.mj.yata.data.local.operationhistory.OperationHistoryStore(context))
-            val settings = com.mj.yata.domain.usecase.ReminderSettingsOperations(target.preferences, target.repository, scheduler)
+            val settings = com.mj.yata.domain.usecase.ReminderSettingsOperations(target.preferences, target.repository, scheduler,
+                object : com.mj.yata.notification.ReminderBackgroundScheduler {
+                    override fun dailyAgenda(enabled: Boolean, hour: Int, minute: Int) = Unit
+                    override fun overdueNudges(enabled: Boolean) = Unit
+                })
             val alarms = org.robolectric.Shadows.shadowOf(context.getSystemService(android.app.AlarmManager::class.java))
             fun trigger() = java.time.Instant.ofEpochMilli(alarms.scheduledAlarms.single().triggerAtTime)
                 .atZone(java.time.ZoneId.systemDefault()).toLocalTime()
             settings.setQuietHoursEnabled(false)
+            settings.setDefaultReminderTime(8, 0)
             settings.setDefaultReminderTime(9, 0)
             assertEquals(java.time.LocalTime.of(9, 0), trigger())
             settings.setQuietHoursStart(8, 0)

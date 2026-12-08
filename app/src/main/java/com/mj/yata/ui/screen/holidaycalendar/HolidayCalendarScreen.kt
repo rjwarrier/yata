@@ -16,6 +16,8 @@ import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -78,8 +80,12 @@ fun HolidayCalendarScreen(
     }
     val holidayLookup = remember(holidayList) { Holiday.index(holidayList) }
 
-    var visibleMonth by remember { mutableStateOf(YearMonth.now()) }
-    var sheetTargetDate by remember { mutableStateOf<LocalDate?>(null) }
+    var visibleMonth by rememberSaveable(stateSaver = Saver<YearMonth, String>(
+        save = { it.toString() }, restore = { YearMonth.parse(it) }
+    )) { mutableStateOf(YearMonth.now()) }
+    var sheetTargetDate by rememberSaveable(stateSaver = Saver<LocalDate?, String>(
+        save = { it?.toString().orEmpty() }, restore = { it.takeIf(String::isNotEmpty)?.let(LocalDate::parse) }
+    )) { mutableStateOf<LocalDate?>(null) }
 
     val weekStart = if (startOfWeekSunday) DayOfWeek.SUNDAY else DayOfWeek.MONDAY
     val locale = Locale.getDefault()
@@ -412,8 +418,8 @@ private fun HolidayEditSheet(
     onSave: (label: String, recurring: Boolean) -> Unit,
     onDelete: () -> Unit
 ) {
-    var label by remember(existing) { mutableStateOf(existing?.label ?: "") }
-    var recurring by remember(existing) { mutableStateOf(existing?.recurring ?: false) }
+    var label by rememberSaveable(date.toString(), existing?.encode()) { mutableStateOf(existing?.label ?: "") }
+    var recurring by rememberSaveable(date.toString(), existing?.encode()) { mutableStateOf(existing?.recurring ?: false) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,

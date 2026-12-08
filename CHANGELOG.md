@@ -17,6 +17,12 @@ test-only changes belong in the commit message, not here, unless they change beh
 
 ### Changed
 
+- Reset app settings now also resets task behavior and tab visibility, then reconciles existing reminder alarms and background jobs. Notification schedules update after preferences are saved; unchanged reminder values skip rescheduling.
+- Applying a saved theme uses one settings transaction. Saving an unchanged GitHub configuration preserves its sync cursor instead of forcing extra sync work.
+- Settings editors wait for saved preferences on cold start. Remote configuration returns after a successful save, blocks duplicate Save actions, and retains ordinary drafts across recreation; holiday drafts retain their date and text too.
+- Settings search now includes linked server, calendar and diagnostics controls, caches normalized search text, and handles accented searches consistently. The redesigned labels are translated in all 24 supported locales.
+- Calendar permission and device-lock availability refresh when returning from Android Settings.
+
 - Settings now groups tasks and planning, personalization, data and privacy, and help by purpose. Language, voice input, dates and calendar conventions share Language & region; Tasker and device calendar access have their own Integrations page.
 - Related settings use connected rounded rows inspired by the phone's Settings. Interface/text size and color intensity/tint use focused Save/Cancel editors, with drafts restored after recreation and unchanged saves skipped.
 - Settings search covers the reorganized groups and their controls, keeps the query when returning, and opens the matching section or the remote sync, holiday calendar and crash-log pages directly. File restore has one home under Backup & sync.

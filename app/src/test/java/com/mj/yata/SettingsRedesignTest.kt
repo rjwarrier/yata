@@ -5,6 +5,10 @@ import com.mj.yata.ui.screen.settings.settingsPageKeys
 import com.mj.yata.ui.screen.settings.settingsSearchItemIndex
 import com.mj.yata.ui.screen.settings.settingsSearchSections
 import com.mj.yata.ui.screen.settings.snapSettingsSliderValue
+import com.mj.yata.ui.screen.settings.normalizeSettingsSearchText
+import com.mj.yata.ui.screen.settings.settingsSearchTerms
+import com.mj.yata.ui.screen.settings.matchesSettingsSearch
+import java.util.Locale
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -43,5 +47,25 @@ class SettingsRedesignTest {
         assertEquals(0.85f, snapSettingsSliderValue(-1f, 0.85f..1.3f, 8), 0.00001f)
         assertEquals(1.3f, snapSettingsSliderValue(5f, 0.85f..1.3f, 8), 0.00001f)
         assertEquals(0.123456f, snapSettingsSliderValue(0.123456f, 0f..1f, 0), 0.000001f)
+    }
+
+    @Test fun localizedSearchHandlesAccentsWhitespaceAndAllWords() {
+        val index = normalizeSettingsSearchText("Région et calendrier — Paramètres vocaux")
+        assertTrue(matchesSettingsSearch(index, settingsSearchTerms("  REGION   calendrier  ")))
+        assertFalse(matchesSettingsSearch(index, settingsSearchTerms("region sauvegarde")))
+        assertFalse(matchesSettingsSearch(index, settingsSearchTerms("   ")))
+        assertTrue(matchesSettingsSearch(normalizeSettingsSearchText("भाषा और क्षेत्र"), settingsSearchTerms("भाषा")))
+        assertEquals("भाषा और क्षेत्र", normalizeSettingsSearchText("भाषा और क्षेत्र"))
+    }
+
+    @Test fun searchCaseFoldingDoesNotChangeWithTurkishDeviceLocale() {
+        val original = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.forLanguageTag("tr-TR"))
+            assertTrue(matchesSettingsSearch(normalizeSettingsSearchText("VOICE INPUT"), settingsSearchTerms("voice input")))
+            assertTrue(matchesSettingsSearch(normalizeSettingsSearchText("İntegrations"), settingsSearchTerms("integrations")))
+        } finally {
+            Locale.setDefault(original)
+        }
     }
 }

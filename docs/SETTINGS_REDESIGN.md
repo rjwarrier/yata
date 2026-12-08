@@ -24,7 +24,7 @@ Profile name, email and photo stay on Settings home. There is one file-restore e
 
 ## Persistence and interaction contract
 
-No DataStore key, enum value, default, reset implementation, database, permission policy or migration changes. Existing setters continue to own validation and reconciliation; `UserPreferences.kt` remains the source of defaults and reset behavior. Root reset and existing confirmations remain available. Hiding swipe, agenda, quiet-hour, feature-specific or lock controls retains their values.
+The redesign preserves DataStore keys, enum values, defaults, databases, permission policies and migrations. The follow-up audit fixes incomplete reset coverage and reconciliation, makes theme application atomic and enforces last-tab protection in persistence. Existing setters continue to own validation; `UserPreferences.kt` remains the source of defaults and reset behavior. Root reset and existing confirmations remain available. Hiding swipe, agenda, quiet-hour, feature-specific or lock controls retains their values.
 
 Toggles apply immediately through one accessible row target. Choices retain their existing selectors and apply callbacks. Interface/text scale and intensity/tint now open focused editors with local, saveable drafts, Save and Cancel. Dismissal cancels; unchanged Save skips the callback. Discrete scale values snap using double-precision arithmetic; continuous values retain precision. Profile and theme-name drafts and their dialog visibility restore together. Credential handling is unchanged.
 
@@ -95,6 +95,8 @@ The following existing setting callbacks remain in their canonical groups. Keys 
 | `setLocalBackupEnabled` | `local_backup_enabled` | `BACKUP_SYNC` | `backup_sync_2` |
 
 ## Verification record
+
+The initial redesign checks below are supplemented by the broader [settings audit](SETTINGS_AUDIT.md), which records isolated persistence checks, the complete JVM regression suite, optimizations and remaining integration limits.
 
 - Source audit: all existing ViewModel callbacks and navigation/actions remain; duplicate scale write sites and the duplicate file-restore callback were intentionally consolidated.
 - Native reference: Pixel 9 Pro XL, 1008 × 2244, density override 294 dpi. Inspected unlocked Display & touch detail page and its connected rows; app colors/font remain theme-driven.

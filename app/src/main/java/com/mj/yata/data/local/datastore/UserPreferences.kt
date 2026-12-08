@@ -66,13 +66,22 @@ data class UserPreferencesSnapshot(
 data class PortableSetting(val name: String, val type: String, val value: Any)
 
 @Singleton
-class UserPreferences @Inject constructor(
-    @ApplicationContext private val context: Context,
-    private val demoDataSafetyGate: com.mj.yata.data.demo.DemoDataSafetyGate = com.mj.yata.data.demo.DemoDataSafetyGate()
+class UserPreferences private constructor(
+    private val context: Context,
+    private val demoDataSafetyGate: com.mj.yata.data.demo.DemoDataSafetyGate,
+    private val dataStore: DataStore<Preferences>
 ) : TaskListPreferences {
 
+    @Inject constructor(
+        @ApplicationContext context: Context,
+        demoDataSafetyGate: com.mj.yata.data.demo.DemoDataSafetyGate = com.mj.yata.data.demo.DemoDataSafetyGate()
+    ) : this(context, demoDataSafetyGate, context.dataStore)
+
+    /** Isolated stores exercise the production persistence code without sharing app preferences. */
+    internal constructor(context: Context, dataStore: DataStore<Preferences>) :
+        this(context, com.mj.yata.data.demo.DemoDataSafetyGate(), dataStore)
+
     internal val focusTimerMutex = kotlinx.coroutines.sync.Mutex()
-    private val dataStore = context.dataStore
 
     /**
      * Every read below goes through this rather than `dataStore.data` directly. DataStore
@@ -811,15 +820,15 @@ class UserPreferences @Inject constructor(
     }
 
     suspend fun setPeopleFeatureEnabled(enabled: Boolean) {
-        dataStore.edit { it[PEOPLE_FEATURE_ENABLED] = enabled }
+        setNavigationTabEnabled(PEOPLE_FEATURE_ENABLED, enabled)
     }
 
     suspend fun setTagsFeatureEnabled(enabled: Boolean) {
-        dataStore.edit { it[TAGS_FEATURE_ENABLED] = enabled }
+        setNavigationTabEnabled(TAGS_FEATURE_ENABLED, enabled)
     }
 
     suspend fun setProjectsFeatureEnabled(enabled: Boolean) {
-        dataStore.edit { it[PROJECTS_FEATURE_ENABLED] = enabled }
+        setNavigationTabEnabled(PROJECTS_FEATURE_ENABLED, enabled)
     }
 
     suspend fun setHideCompletedToday(hide: Boolean) {
@@ -1162,13 +1171,20 @@ class UserPreferences @Inject constructor(
             val normalizedRepo = repo.trim()
             val normalizedBranch = branch.trim().ifBlank { "main" }
             val normalizedApiBase = com.mj.yata.data.github.GitHubApiBase.validate(apiBase)
+            val identityChanged = prefs[GITHUB_OWNER] != normalizedOwner ||
+                prefs[GITHUB_REPO] != normalizedRepo ||
+                prefs[GITHUB_BRANCH] != normalizedBranch ||
+                prefs[GITHUB_API_BASE] != normalizedApiBase ||
+                prefs[REMOTE_BACKUP_PROTOCOL] != com.mj.yata.domain.model.RemoteBackupProtocol.GITHUB.name
             prefs[GITHUB_OWNER] = normalizedOwner
             prefs[GITHUB_REPO] = normalizedRepo
             prefs[GITHUB_BRANCH] = normalizedBranch
             prefs[GITHUB_API_BASE] = normalizedApiBase
             prefs[REMOTE_BACKUP_PROTOCOL] = com.mj.yata.domain.model.RemoteBackupProtocol.GITHUB.name
-            prefs.remove(GITHUB_LAST_HEAD_SHA)
-            prefs.remove(GITHUB_LAST_CANONICAL_HASH)
+            if (identityChanged) {
+                prefs.remove(GITHUB_LAST_HEAD_SHA)
+                prefs.remove(GITHUB_LAST_CANONICAL_HASH)
+            }
         }
     }
 
@@ -1453,11 +1469,33 @@ class UserPreferences @Inject constructor(
     val appLockFailedAttemptsFlow: Flow<Int> = prefsFlow.mapDistinct { it[APP_LOCK_FAILED_ATTEMPTS] ?: 0 }
 
     suspend fun setTodayTabEnabled(enabled: Boolean) {
-        dataStore.edit { it[TODAY_TAB_ENABLED] = enabled }
+        setNavigationTabEnabled(TODAY_TAB_ENABLED, enabled)
     }
 
     suspend fun setUpcomingTabEnabled(enabled: Boolean) {
-        dataStore.edit { it[UPCOMING_TAB_ENABLED] = enabled }
+        setNavigationTabEnabled(UPCOMING_TAB_ENABLED, enabled)
+    }
+
+    /** Check inside the transaction: rapid/concurrent toggles must not hide every tab. */
+    private suspend fun setNavigationTabEnabled(key: Preferences.Key<Boolean>, enabled: Boolean) {
+        dataStore.edit { prefs ->
+            val tabs = listOf(TODAY_TAB_ENABLED, UPCOMING_TAB_ENABLED,
+                PROJECTS_FEATURE_ENABLED, PEOPLE_FEATURE_ENABLED, TAGS_FEATURE_ENABLED)
+            if (enabled || tabs.any { it != key && (prefs[it] ?: true) }) prefs[key] = enabled
+        }
+    }
+
+    /** One persistence transaction prevents partially applied themes and repeated disk writes. */
+    suspend fun applyThemePreset(preset: SavedThemePreset) {
+        dataStore.edit { prefs ->
+            prefs[THEME_MODE] = preset.themeMode.name
+            prefs[DYNAMIC_COLOR_ENABLED] = preset.dynamicColorEnabled
+            preset.seedColorArgb?.let { prefs[CUSTOM_THEME_SEED_COLOR] = it }
+                ?: prefs.remove(CUSTOM_THEME_SEED_COLOR)
+            prefs[COLOR_INTENSITY] = preset.colorIntensity.name
+            prefs[BACKGROUND_TINT] = preset.backgroundTint.name
+            prefs[APP_FONT] = preset.appFont.name
+        }
     }
 
     suspend fun setFabPosition(position: com.mj.yata.domain.model.FabPosition) {
@@ -1489,6 +1527,9 @@ class UserPreferences @Inject constructor(
             prefs.remove(SWIPE_RIGHT_ACTION); prefs.remove(SWIPE_LEFT_ACTION); prefs.remove(STARTUP_TAB)
             prefs.remove(CONFETTI_ENABLED); prefs.remove(TIME_FORMAT); prefs.remove(DATE_FORMAT)
             prefs.remove(VOICE_RECOGNITION_LANGUAGE); prefs.remove(TASKER_INTEGRATION_ENABLED)
+            prefs.remove(AUTO_ASSIGN_TO_ME); prefs.remove(TODAY_SHOW_UPCOMING_WHEN_EMPTY)
+            prefs.remove(DUE_COUNTDOWN_ENABLED); prefs.remove(POSTPONEMENT_WARNING_THRESHOLD)
+            prefs.remove(PROJECTS_FEATURE_ENABLED); prefs.remove(PEOPLE_FEATURE_ENABLED); prefs.remove(TAGS_FEATURE_ENABLED)
         }
     }
 }

@@ -22,6 +22,8 @@ abstract class UnifiedDatabaseMigrationContract {
     @Test fun received37AddsProjectPreference() = verifyUpgrade("received-37", true, 42)
     @Test fun received38AddsTitleHints() = verifyUpgrade("received-38", true, 42)
     @Test fun hints39AddsTaskTypes() = verifyUpgrade("hints-39", true, 42)
+    @Test fun disabledReceivedDateSurvives38() = verifyUpgrade("received-38", true, 42, projectReceivedDateEnabled = false)
+    @Test fun disabledReceivedDateSurvives39() = verifyUpgrade("hints-39", true, 42, projectReceivedDateEnabled = false)
     @Test fun common33Upgrades() = verifyUpgrade("common-33", false, null)
     @Test fun master34PreservesTrackedTime() = verifyUpgrade("master-34", false, 42)
     @Test fun groups34PreservesGroups() = verifyUpgrade("groups-34", true, null)
@@ -49,7 +51,8 @@ abstract class UnifiedDatabaseMigrationContract {
         }
     }
 
-    private fun verifyUpgrade(name: String, grouped: Boolean, tracked: Int?, migrateWithForeignKeys: Boolean = false) {
+    private fun verifyUpgrade(name: String, grouped: Boolean, tracked: Int?, migrateWithForeignKeys: Boolean = false,
+        projectReceivedDateEnabled: Boolean = true) {
         val databaseName = "unified-$name-test.db"
         context.deleteDatabase(databaseName)
         val schema = JSONObject(fixture(name)).getJSONObject("database")
@@ -92,6 +95,7 @@ abstract class UnifiedDatabaseMigrationContract {
                 insert(db, "projects", buildMap {
                     put("id", "project")
                     if (grouped) put("groupId", "group")
+                    if (hasColumn(db, "projects", "receivedDateEnabled")) put("receivedDateEnabled", if (projectReceivedDateEnabled) 1 else 0)
                 })
                 insert(db, "tasks", buildMap {
                     put("id", "task"); put("title", "Keep me searchable")
@@ -145,7 +149,7 @@ abstract class UnifiedDatabaseMigrationContract {
                     }
                     db.query("SELECT receivedDateEnabled FROM projects WHERE id='project'").use {
                         assertTrue(it.moveToFirst())
-                        assertEquals(1, it.getInt(0))
+                        assertEquals(if (projectReceivedDateEnabled) 1 else 0, it.getInt(0))
                     }
                     db.execSQL("UPDATE projects SET receivedDateEnabled=0 WHERE id='project'")
                     db.query("SELECT receivedDateEnabled FROM projects WHERE id='project'").use {

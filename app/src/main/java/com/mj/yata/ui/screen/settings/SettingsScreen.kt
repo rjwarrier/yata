@@ -138,8 +138,6 @@ import com.mj.yata.ui.theme.YataDur
 import com.mj.yata.ui.theme.YataEase
 import com.mj.yata.ui.theme.THEME_PRESETS
 import com.mj.yata.ui.theme.colorSchemeFromSeed
-import com.mj.yata.notification.DailyAgendaWorker
-import com.mj.yata.notification.OverdueEscalationWorker
 import com.mj.yata.notification.NotificationPermissionUtils
 import com.mj.yata.ui.screen.lock.hasAppLockUnlockPath
 import com.mj.yata.ui.screen.main.MainViewModel
@@ -189,7 +187,9 @@ private data class SettingsSearchTarget(
     val keywords: String,
     val destination: SettingsDestination?,
     val icon: ImageVector
-)
+) {
+    val indexedText = normalizeSettingsSearchText("$title $summary $keywords")
+}
 
 private data class SettingsHubDestination(
     val title: String,
@@ -293,6 +293,11 @@ fun SettingsScreen(
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.settingsUiState.collectAsStateWithLifecycle()
+    if (!uiState.isLoaded) {
+        SettingsLoadingScreen(onNavigateBack)
+        return
+    }
+    val resources = androidx.compose.ui.platform.LocalResources.current
     val customThemeSeedColorArgb by viewModel.customThemeSeedColor.collectAsStateWithLifecycle()
     val themeMode = uiState.themeMode
     val appFont = uiState.appFont
@@ -390,37 +395,37 @@ fun SettingsScreen(
     val taskerIntegrationEnabled = uiState.taskerIntegrationEnabled
 
     val voiceLanguage by viewModel.voiceRecognitionLanguage.collectAsStateWithLifecycle()
-    var showVoiceLanguageMenu by remember { mutableStateOf(false) }
-    var showDefaultListMenu by remember { mutableStateOf(false) }
-    var showDefaultProjectMenu by remember { mutableStateOf(false) }
-    var showDefaultTagsMenu by remember { mutableStateOf(false) }
-    var showDefaultEstimateDialog by remember { mutableStateOf(false) }
+    var showVoiceLanguageMenu by rememberSaveable { mutableStateOf(false) }
+    var showDefaultListMenu by rememberSaveable { mutableStateOf(false) }
+    var showDefaultProjectMenu by rememberSaveable { mutableStateOf(false) }
+    var showDefaultTagsMenu by rememberSaveable { mutableStateOf(false) }
+    var showDefaultEstimateDialog by rememberSaveable { mutableStateOf(false) }
     var defaultEstimateText by rememberSaveable { mutableStateOf("") }
     val defaultListMenuScrollState = rememberScrollState()
     val defaultProjectMenuScrollState = rememberScrollState()
     val defaultTagsMenuScrollState = rememberScrollState()
     val voiceLanguageMenuScrollState = rememberScrollState()
     val dateAliasTargetMenuScrollState = rememberScrollState()
-    var showStartupTabMenu by remember { mutableStateOf(false) }
-    var showSwipeRightMenu by remember { mutableStateOf(false) }
-    var showSwipeLeftMenu by remember { mutableStateOf(false) }
-    var showTimeFormatMenu by remember { mutableStateOf(false) }
-    var showDateFormatMenu by remember { mutableStateOf(false) }
+    var showStartupTabMenu by rememberSaveable { mutableStateOf(false) }
+    var showSwipeRightMenu by rememberSaveable { mutableStateOf(false) }
+    var showSwipeLeftMenu by rememberSaveable { mutableStateOf(false) }
+    var showTimeFormatMenu by rememberSaveable { mutableStateOf(false) }
+    var showDateFormatMenu by rememberSaveable { mutableStateOf(false) }
     val startupTab by viewModel.startupTab.collectAsStateWithLifecycle()
     val swipeRightAction by viewModel.swipeRightAction.collectAsStateWithLifecycle()
     val swipeLeftAction by viewModel.swipeLeftAction.collectAsStateWithLifecycle()
     val confettiEnabled by viewModel.confettiEnabled.collectAsStateWithLifecycle()
     val timeFormat by viewModel.timeFormat.collectAsStateWithLifecycle()
     val dateFormat by viewModel.dateFormat.collectAsStateWithLifecycle()
-    var showAgendaTimePicker by remember { mutableStateOf(false) }
-    var showReminderTimePicker by remember { mutableStateOf(false) }
-    var showQuietHoursStartPicker by remember { mutableStateOf(false) }
-    var showQuietHoursEndPicker by remember { mutableStateOf(false) }
-    var showSnoozeTonightPicker by remember { mutableStateOf(false) }
-    var showSnoozeTomorrowPicker by remember { mutableStateOf(false) }
+    var showAgendaTimePicker by rememberSaveable { mutableStateOf(false) }
+    var showReminderTimePicker by rememberSaveable { mutableStateOf(false) }
+    var showQuietHoursStartPicker by rememberSaveable { mutableStateOf(false) }
+    var showQuietHoursEndPicker by rememberSaveable { mutableStateOf(false) }
+    var showSnoozeTonightPicker by rememberSaveable { mutableStateOf(false) }
+    var showSnoozeTomorrowPicker by rememberSaveable { mutableStateOf(false) }
     var newDateAlias by rememberSaveable { mutableStateOf("") }
     var selectedDateAliasTarget by rememberSaveable { mutableStateOf(DateAliasTarget.TOMORROW) }
-    var showDateAliasTargetMenu by remember { mutableStateOf(false) }
+    var showDateAliasTargetMenu by rememberSaveable { mutableStateOf(false) }
     var showThemePresetDialog by rememberSaveable { mutableStateOf(false) }
     var themePresetName by rememberSaveable { mutableStateOf("") }
 
@@ -487,32 +492,31 @@ fun SettingsScreen(
         SettingsHubDestination(stringResource(R.string.settings_section_integrations), stringResource(R.string.settings_search_integrations_summary), SettingsDestination.INTEGRATIONS, Icons.Default.Extension),
         SettingsHubDestination(stringResource(R.string.settings_section_help_about), stringResource(R.string.settings_search_help_summary), SettingsDestination.HELP_ABOUT, Icons.AutoMirrored.Filled.HelpOutline)
     )
-    val searchContext = LocalContext.current
+    val searchResources = androidx.compose.ui.platform.LocalResources.current
     val searchConfiguration = androidx.compose.ui.platform.LocalConfiguration.current
-    val settingsSearchTargets = remember(searchContext, searchConfiguration, appLanguage) {
+    val settingsSearchTargets = remember(searchResources, searchConfiguration, appLanguage) {
         listOf(
-            SettingsSearchTarget("profile", searchContext.getString(R.string.settings_section_profile),
-                searchContext.getString(R.string.settings_search_profile_summary), "name email photo account", null, Icons.Default.Person),
-            SettingsSearchTarget("remote_sync", searchContext.getString(R.string.settings_cloud_backup),
-                searchContext.getString(R.string.settings_cloud_backup_summary), "sync server remote configuration", SettingsDestination.BACKUP_SYNC, Icons.Default.CloudSync),
-            SettingsSearchTarget("holidays", searchContext.getString(R.string.settings_holidays),
-                searchContext.getString(R.string.settings_holidays_desc), "holiday calendar", SettingsDestination.LANGUAGE_REGION, Icons.Default.CalendarMonth),
-            SettingsSearchTarget("crash_logs", searchContext.getString(R.string.settings_crash_logs),
-                searchContext.getString(R.string.settings_crash_logs_summary), "crash diagnostics logs", SettingsDestination.HELP_ABOUT, Icons.Default.BugReport)
-        ) + settingsSearchSections.flatMap { section ->
+            SettingsSearchTarget("profile", searchResources.getString(R.string.settings_section_profile),
+                searchResources.getString(R.string.settings_search_profile_summary), "name email photo account", null, Icons.Default.Person),
+            SettingsSearchTarget("remote_sync", searchResources.getString(R.string.settings_cloud_backup),
+                searchResources.getString(R.string.settings_cloud_backup_summary), "sync server remote configuration " + linkedSettingsSearchLabels.getValue("remote_sync").joinToString(" ") { searchResources.getString(it) }, SettingsDestination.BACKUP_SYNC, Icons.Default.CloudSync),
+            SettingsSearchTarget("holidays", searchResources.getString(R.string.settings_holidays),
+                searchResources.getString(R.string.settings_holidays_desc), "holiday calendar " + linkedSettingsSearchLabels.getValue("holidays").joinToString(" ") { searchResources.getString(it) }, SettingsDestination.LANGUAGE_REGION, Icons.Default.CalendarMonth),
+            SettingsSearchTarget("crash_logs", searchResources.getString(R.string.settings_crash_logs),
+                searchResources.getString(R.string.settings_crash_logs_summary), "crash diagnostics logs " + linkedSettingsSearchLabels.getValue("crash_logs").joinToString(" ") { searchResources.getString(it) }, SettingsDestination.HELP_ABOUT, Icons.Default.BugReport)
+        ) + settingsHubDestinations.map { category ->
+            SettingsSearchTarget("category_${category.destination.routeSegment}", category.title, category.summary, "", category.destination, category.icon)
+        } + settingsSearchSections.map { section ->
             val category = settingsHubDestinations.first { it.destination == section.destination }
-            val labels = section.labels.map(searchContext::getString)
+            val labels = section.labels.map(searchResources::getString)
             // All option labels and descriptions contribute to matching, including dependent controls.
-            listOf(SettingsSearchTarget(section.key, labels.first(), category.title,
-                labels.joinToString(" "), section.destination, category.icon))
+            SettingsSearchTarget(section.key, labels.first(), category.title,
+                labels.joinToString(" "), section.destination, category.icon)
         }
     }
-    val normalizedSettingsQuery = settingsSearchQuery.trim().lowercase()
-    val filteredSettingsTargets = remember(normalizedSettingsQuery, settingsSearchTargets) {
-        if (normalizedSettingsQuery.isBlank()) emptyList() else settingsSearchTargets.filter {
-            val haystack = "${it.title} ${it.summary} ${it.keywords}".lowercase()
-            normalizedSettingsQuery.split(Regex("\\s+")).all(haystack::contains)
-        }
+    val settingsQueryTerms = remember(settingsSearchQuery) { settingsSearchTerms(settingsSearchQuery) }
+    val filteredSettingsTargets = remember(settingsQueryTerms, settingsSearchTargets) {
+        settingsSearchTargets.filter { matchesSettingsSearch(it.indexedText, settingsQueryTerms) }
     }
 
     var isBackingUp by remember { mutableStateOf(false) }
@@ -746,7 +750,10 @@ fun SettingsScreen(
                                                 "holidays" -> onNavigateToHolidayCalendar()
                                                 "crash_logs" -> onNavigateToCrashLog()
                                                 "profile" -> scope.launch { settingsListState.animateScrollToItem(1) }
-                                                else -> target.destination?.let { onNavigateToSettingsSearch(it, target.key) }
+                                                else -> target.destination?.let {
+                                                    if (target.key.startsWith("category_")) onNavigateToSettingsDestination(it)
+                                                    else onNavigateToSettingsSearch(it, target.key)
+                                                }
                                             }
                                         }
                                         .padding(16.dp),
@@ -1032,7 +1039,7 @@ fun SettingsScreen(
                                 Text(stringResource(R.string.action_save))
                             }
                         }
-                        val savedPresets = savedThemePresetDefinitions.mapNotNull(SavedThemePreset::decode).sortedBy { it.name }
+                        val savedPresets = remember(savedThemePresetDefinitions) { savedThemePresetDefinitions.mapNotNull(SavedThemePreset::decode).sortedBy { it.name } }
                         if (savedPresets.isNotEmpty()) {
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 items(savedPresets, key = { it.encode() }) { preset ->
@@ -1295,19 +1302,22 @@ fun SettingsScreen(
                     // once that's granted, so "on" always means events can actually be shown.
                     val context = LocalContext.current
                     val showCalendarEvents by viewModel.showCalendarEvents.collectAsStateWithLifecycle()
+                    val calendarPermissionGranted by rememberResumedSettingsValue(context) {
+                        com.mj.yata.data.calendar.DeviceCalendar.hasPermission(context)
+                    }
                     val calendarPermission = androidx.activity.compose.rememberLauncherForActivityResult(
                         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
                     ) { granted ->
                         if (granted) {
                             viewModel.setShowCalendarEvents(true)
                         } else {
-                            android.widget.Toast.makeText(context, context.getString(R.string.settings_calendar_permission_denied), android.widget.Toast.LENGTH_LONG).show()
+                            android.widget.Toast.makeText(context, resources.getString(R.string.settings_calendar_permission_denied), android.widget.Toast.LENGTH_LONG).show()
                         }
                     }
                     SettingsToggleRow(
                         title = stringResource(R.string.settings_calendar_events),
                         subtitle = stringResource(R.string.settings_calendar_events_summary),
-                        checked = showCalendarEvents && com.mj.yata.data.calendar.DeviceCalendar.hasPermission(context),
+                        checked = showCalendarEvents && calendarPermissionGranted,
                         onCheckedChange = { enabled ->
                             when {
                                 !enabled -> viewModel.setShowCalendarEvents(false)
@@ -1868,7 +1878,7 @@ fun SettingsScreen(
                         ) {
                             Text(stringResource(R.string.settings_add_alias))
                         }
-                        val aliases = dateAliasDefinitions.mapNotNull(DateAliasDefinition::decode).sortedBy { it.alias }
+                        val aliases = remember(dateAliasDefinitions) { dateAliasDefinitions.mapNotNull(DateAliasDefinition::decode).sortedBy { it.alias } }
                         if (aliases.isNotEmpty()) {
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 items(aliases, key = { it.encode() }) { alias ->
@@ -1971,14 +1981,7 @@ fun SettingsScreen(
                         title = stringResource(R.string.settings_daily_agenda),
                         subtitle = stringResource(R.string.settings_daily_agenda_desc),
                         checked = dailyAgendaEnabled,
-                        onCheckedChange = { enabled ->
-                            viewModel.setDailyAgendaEnabled(enabled)
-                            if (enabled) {
-                                DailyAgendaWorker.schedule(context, dailyAgendaHour, dailyAgendaMinute)
-                            } else {
-                                DailyAgendaWorker.cancel(context)
-                            }
-                        }
+                        onCheckedChange = viewModel::setDailyAgendaEnabled
                     )
 
                     AnimatedVisibility(visible = dailyAgendaEnabled) {
@@ -1994,14 +1997,7 @@ fun SettingsScreen(
                         title = stringResource(R.string.settings_overdue_nudges),
                         subtitle = stringResource(R.string.settings_overdue_nudges_desc),
                         checked = overdueNudgesEnabled,
-                        onCheckedChange = { enabled ->
-                            viewModel.setOverdueNudgesEnabled(enabled)
-                            if (enabled) {
-                                OverdueEscalationWorker.schedule(context)
-                            } else {
-                                OverdueEscalationWorker.cancel(context)
-                            }
-                        }
+                        onCheckedChange = viewModel::setOverdueNudgesEnabled
                     )
                 }
                 SettingsConnectedRow(index = 5, count = 8) {
@@ -2166,7 +2162,7 @@ fun SettingsScreen(
         item(key = "privacy_security_0") {
             // Privacy & Security Section
             val context = LocalContext.current
-            val platformCredentialAvailable = remember {
+            val platformCredentialAvailable by rememberResumedSettingsValue(context) {
                 val authenticators = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK or
                         androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
@@ -2791,7 +2787,7 @@ fun SettingsScreen(
                                                     sftpBackupList = result.getOrDefault(emptyList())
                                                     result.exceptionOrNull()?.let { error ->
                                                         scope.launch {
-                                                            snackbarHostState.showError(error.message ?: context.getString(R.string.export_failed))
+                                                            snackbarHostState.showError(error.message ?: resources.getString(R.string.export_failed))
                                                         }
                                                     }
                                                 }
@@ -2988,7 +2984,7 @@ fun SettingsScreen(
                             )
                             TextButton(enabled = !demoModeEnabled, onClick = {
                                 viewModel.backupLocalNow()
-                                scope.launch { snackbarHostState.showSuccess(context.getString(R.string.settings_local_backup_started)) }
+                                scope.launch { snackbarHostState.showSuccess(resources.getString(R.string.settings_local_backup_started)) }
                             }) {
                                 Text(stringResource(R.string.settings_back_up_now))
                             }
@@ -3332,10 +3328,9 @@ fun SettingsScreen(
             confirmButton = {
                 TextButton(onClick = {
                     showResetSettingsDialog = false
-                    viewModel.resetAppSettings()
-                    DailyAgendaWorker.schedule(context, 7, 30)
-                    OverdueEscalationWorker.schedule(context)
-                    scope.launch { snackbarHostState.showSuccess(context.getString(R.string.settings_reset_success)) }
+                    viewModel.resetAppSettings {
+                        scope.launch { snackbarHostState.showSuccess(resources.getString(R.string.settings_reset_success)) }
+                    }
                 }) {
                     Text(stringResource(R.string.settings_reset_action))
                 }
@@ -3464,8 +3459,8 @@ fun SettingsScreen(
                 viewModel.restoreLatestRemoteSnapshot { result ->
                     scope.launch {
                         snackbarHostState.showSnackbar(
-                            if (result.isSuccess) context.getString(R.string.settings_remote_restore_success)
-                            else context.getString(R.string.settings_remote_restore_failed, result.exceptionOrNull()?.message.orEmpty())
+                            if (result.isSuccess) resources.getString(R.string.settings_remote_restore_success)
+                            else resources.getString(R.string.settings_remote_restore_failed, result.exceptionOrNull()?.message.orEmpty())
                         )
                     }
                 }
@@ -3486,9 +3481,9 @@ fun SettingsScreen(
                             scope.launch {
                                 snackbarHostState.showSnackbar(
                                     if (result.isSuccess) {
-                                        context.getString(R.string.settings_remote_restore_success)
+                                        resources.getString(R.string.settings_remote_restore_success)
                                     } else {
-                                        context.getString(
+                                        resources.getString(
                                             R.string.settings_remote_restore_failed,
                                             result.exceptionOrNull()?.message ?: ""
                                         )
@@ -3546,11 +3541,11 @@ fun SettingsScreen(
                             scope.launch {
                                 result.fold(
                                     onSuccess = {
-                                        snackbarHostState.showSuccess(context.getString(R.string.settings_clear_sync_lock_success))
+                                        snackbarHostState.showSuccess(resources.getString(R.string.settings_clear_sync_lock_success))
                                     },
                                     onFailure = { error ->
                                         snackbarHostState.showError(
-                                            error.message ?: context.getString(R.string.settings_clear_sync_lock_failed)
+                                            error.message ?: resources.getString(R.string.settings_clear_sync_lock_failed)
                                         )
                                     }
                                 )
@@ -3656,7 +3651,7 @@ fun SettingsScreen(
                 isInspectingSftpBackup = false
                 result
                     .onSuccess { sftpBackupSummary = it }
-                    .onFailure { sftpInspectError = it.message ?: context.getString(R.string.export_failed) }
+                    .onFailure { sftpInspectError = it.message ?: resources.getString(R.string.export_failed) }
             }
         }
         AlertDialog(
@@ -3734,9 +3729,9 @@ fun SettingsScreen(
                         showSftpRestoreDialog = false
                         scope.launch {
                             if (result.isSuccess) {
-                                snackbarHostState.showSuccess(context.getString(R.string.settings_sftp_connection_ok))
+                                snackbarHostState.showSuccess(resources.getString(R.string.settings_sftp_connection_ok))
                             } else {
-                                snackbarHostState.showError(result.exceptionOrNull()?.message ?: context.getString(R.string.export_failed))
+                                snackbarHostState.showError(result.exceptionOrNull()?.message ?: resources.getString(R.string.export_failed))
                             }
                         }
                     }
@@ -3883,7 +3878,7 @@ fun SettingsScreen(
                     keyboardActions = KeyboardActions(
                         onDone = {
                             if (estimateValid) {
-                                viewModel.setDefaultEstimateMinutes(estimateMinutes)
+                                if (estimateMinutes != defaultEstimateMinutes) viewModel.setDefaultEstimateMinutes(estimateMinutes)
                                 showDefaultEstimateDialog = false
                             }
                         }
@@ -3895,7 +3890,7 @@ fun SettingsScreen(
                     enabled = estimateValid,
                     onClick = {
                         if (estimateMinutes != null) {
-                            viewModel.setDefaultEstimateMinutes(estimateMinutes)
+                            if (estimateMinutes != defaultEstimateMinutes) viewModel.setDefaultEstimateMinutes(estimateMinutes)
                             showDefaultEstimateDialog = false
                         }
                     }
@@ -3919,8 +3914,6 @@ fun SettingsScreen(
             val parsed = TaskScheduleUtils.parseTime(formatted)
             if (parsed != null) {
                 viewModel.setDailyAgendaTime(parsed.hour, parsed.minute)
-                // Reschedule immediately; the worker uses UPDATE so this replaces the pending run.
-                DailyAgendaWorker.schedule(context, parsed.hour, parsed.minute)
             }
             showAgendaTimePicker = false
         }
