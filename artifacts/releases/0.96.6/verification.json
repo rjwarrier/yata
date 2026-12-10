@@ -1,0 +1,46 @@
+{
+  "applicationId": "com.mj.yata",
+  "versionName": "0.96.6",
+  "versionCode": 34,
+  "minSdk": 26,
+  "targetSdk": 36,
+  "debuggable": false,
+  "certificateSha256": "532cf407d5f0d121588a5cf16e6112c8f1bb3b7ed9cff139806a7b63c64396c7",
+  "signatureVerified": true,
+  "apkSignatureVerified": true,
+  "apkAlignmentVerified": true,
+  "bundleValidated": true,
+  "obfuscationMappingIncluded": true,
+  "sourceCommit": "e04ae4ef170a7e155bb43987c552b955c24795bd",
+  "jvmTests": {
+    "tests": 843,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "releaseGatePassed": true,
+  "files": {
+    "yata-0.96.6-34.apk": {
+      "bytes": 10911336,
+      "sha256": "f2d8cb22690da974caac62f9a8b10871f73de16c50c23616525a3306404596ac"
+    },
+    "yata-0.96.6-34.aab": {
+      "bytes": 16695721,
+      "sha256": "e411edca1d05657d5d18aed5e5482c09d43d0d41d37610c7867ec23c28ff4f45"
+    },
+    "mapping.zip": {
+      "bytes": 8068203,
+      "sha256": "b53eca872af34bcbed43ab046a3bc8fcacbb53c5bfbdcdfb0e7de2b39d0a9e95"
+    },
+    "RELEASE_NOTES.md": {
+      "bytes": 1595,
+      "sha256": "774a32a29fca7b01597c23a233691e81e0982654c1b0923fb4243aade1fd5e8b"
+    },
+    "PLAY_STORE_WHATS_NEW.txt": {
+      "bytes": 411,
+      "sha256": "f4c8f76c4af630fa28e6208bf9f6ed6654c88fc5804bb78c71c61db5c620a567"
+    }
+  },
+  "lintNote": "Project lint is nonfatal and retains existing app-wide findings; see docs/SETTINGS_AUDIT.md. No device data-mutating instrumented tests were run.",
+  "playUploadStatus": "Prepared for manual Play Console upload; not submitted."
+}
