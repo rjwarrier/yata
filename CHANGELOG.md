@@ -15,41 +15,28 @@ test-only changes belong in the commit message, not here, unless they change beh
 
 ## [Unreleased]
 
-### Changed
+## [0.96.6] - 2026-12-10
 
-- Reset app settings now also resets task behavior and tab visibility, then reconciles existing reminder alarms and background jobs. Notification schedules update after preferences are saved; unchanged reminder values skip rescheduling.
-- Applying a saved theme uses one settings transaction. Saving an unchanged GitHub configuration preserves its sync cursor instead of forcing extra sync work.
-- Settings editors wait for saved preferences on cold start. Remote configuration returns after a successful save, blocks duplicate Save actions, and retains ordinary drafts across recreation; holiday drafts retain their date and text too.
-- Settings search now includes linked server, calendar and diagnostics controls, caches normalized search text, and handles accented searches consistently. The redesigned labels are translated in all 24 supported locales.
-- Calendar permission and device-lock availability refresh when returning from Android Settings.
-
-- Settings now groups tasks and planning, personalization, data and privacy, and help by purpose. Language, voice input, dates and calendar conventions share Language & region; Tasker and device calendar access have their own Integrations page.
-- Related settings use connected rounded rows inspired by the phone's Settings. Interface/text size and color intensity/tint use focused Save/Cancel editors, with drafts restored after recreation and unchanged saves skipped.
-- Settings search covers the reorganized groups and their controls, keeps the query when returning, and opens the matching section or the remote sync, holiday calendar and crash-log pages directly. File restore has one home under Backup & sync.
+`versionCode 34`. Signed release for Android 8.0 and later; targets Android 16 (API 36).
 
 ### Added
 
-- Each Project and List can keep a set of "Task types" (for example ITR, Tax Audit, Stat Audit, Project Report). While adding a task there, matching types appear as chips under the title as you type — all of them on an empty title — and tapping one starts the title with it, using the separator from the title hint (so "Work Type : Client Name" turns ITR into "ITR : ").
+- Date Received on tasks, with natural-language entry, sorting, per-project visibility, and recognition of common receipt-date shorthand.
+- Per-project and per-list task title hints and task-type suggestions to speed up consistent task entry.
 
-- Each Project and List can set a "Task title hint" in its editor — shown as placeholder text in the task title field while adding a task there, as a tip for how to phrase it (e.g. "Work Type : Client Name"); it disappears once typing starts and reappears when the field is cleared, and falls back to the usual shortcuts hint when none is configured.
+### Changed
 
-- A per-project Date Received switch hides the field for that project's tasks and stops automatic received-date defaults; general tasks keep the field. Existing values are retained.
-
-- Recognize common received-date typos and shorthand such as “recievd”, “rcvd dt”, “DOR:”, “ystrdy”, “lst Fri”, “biz days ago”, and “mths back”, while retaining receipt-context guards.
-
-- Date Received on tasks defaults to the creation date, can be changed with the date picker or natural-language phrases such as “received yesterday”, “rcvd on 12 Nov”, and “got on last Friday”, and supports oldest-first sorting (unset dates appear last).
-- More received-date phrases, including “receipt date”, “was received on”, “came through on”, “picked up on”, “Friday last week”, “business days ago” (Monday–Friday), and “end of last month”.
+- Settings organized by purpose, with connected rows and dedicated Language & region and Integrations pages. Search opens the relevant settings group or linked configuration page and retains its query when returning.
+- Size and color adjustments use Save/Cancel drafts. Settings and remote configuration load saved values before editing, preserve ordinary drafts, and refresh external permission status on return.
+- Faster settings updates: saved themes apply in one transaction, unchanged reminder values skip alarm rebuilds, and unchanged GitHub configuration preserves its sync cursor.
+- Redesigned settings labels translated into all 24 supported locales.
 
 ### Fixed
 
-- Saving an unchanged title from the rename dialog no longer reinterprets existing literal words such as “PM” as task metadata.
-
-- Preserve escaped AM/PM and other literal text when saving task titles, including whole tokens such as “\AM/PM”, “\P.M.”, and “\3:30pm”.
-
-- Isolate received-date recognition from entity names, negated/conditional wording, clocks, and ambiguous future plans. Preserve start dates, recurrence endings, reminders, and entity references when receipt metadata is added.
-
-- Keep received-date defaults independent between bulk task rows and refresh the creation-day default when saving after midnight. Manual date selections take priority.
-- Preserve explicit future received dates and short years; resolve yearless leap days to the most recent valid date.
+- Reset settings restores task behavior and tab visibility and reconciles reminder alarms and background jobs. Concurrent tab changes cannot hide every tab.
+- Remote configuration returns after a successful save and prevents duplicate Save actions.
+- Preserve literal and escaped AM/PM text when renaming tasks. Received-date recognition now respects entity names, negation, task metadata, explicit dates, and manual date choices.
+- Keep received-date defaults independent across bulk task rows and refresh creation-day defaults after midnight.
 
 ## [0.96.5] - 2026-11-05
 
@@ -1439,7 +1426,8 @@ First signed release build.
 - Redesigned priority indicator (dots plus a coloured edge stripe).
 - Equal-width hero stat cards.
 
-[Unreleased]: https://github.com/rjwarrier/yata/compare/v0.96.5...HEAD
+[Unreleased]: https://github.com/rjwarrier/yata/compare/v0.96.6...HEAD
+[0.96.6]: https://github.com/rjwarrier/yata/compare/v0.96.5...v0.96.6
 [0.96.5]: https://github.com/rjwarrier/yata/compare/v0.96.2...v0.96.5
 [0.96.2]: https://github.com/rjwarrier/yata/compare/v0.95.1...v0.96.2
 [0.95.1]: https://github.com/rjwarrier/yata/compare/v0.95...v0.95.1

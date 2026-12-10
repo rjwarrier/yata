@@ -30,8 +30,8 @@ android {
         applicationId = "com.mj.yata"
         minSdk = 26
         targetSdk = 36
-        versionCode = 33
-        versionName = "0.96.5"
+        versionCode = 34
+        versionName = "0.96.6"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

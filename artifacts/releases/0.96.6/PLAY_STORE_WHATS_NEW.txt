@@ -1,0 +1,7 @@
+<en-US>
+Settings are easier to find, with dedicated language and integration pages, improved search, and Save/Cancel editors.
+Add tasks faster with project/list title hints and task-type suggestions.
+Track Date Received with natural-language entry and sorting.
+Improved reminder scheduling, settings reset, sync efficiency, and task-title parsing.
+Updated settings translations in 24 languages.
+</en-US>
